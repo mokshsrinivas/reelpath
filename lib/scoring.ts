@@ -37,6 +37,15 @@ export const WEIGHTS = { similarity: 0.65, tmdb: 0.2, quality: 0.15 } as const;
 export const NEGATIVE = { perTitle: 0.15, perRoundCap: 0.3 } as const;
 
 /**
+ * How far the user's stated likes ("why you like it") tilt the profile: the
+ * profile rotates toward the intent's new direction by atan(0.2) ≈ 11°. Small on
+ * purpose: on-theme titles sit only ~25–45° from the profile, so bigger tilts
+ * would swamp the path. The tilt is re-centered per round (see scoreRound) so it
+ * reorders candidates without raising them all. Checked on real rounds; see README.
+ */
+export const INTENT_STRENGTH = 0.2;
+
+/**
  * cosine → [0,1]. Gemini embeddings of any two film fingerprints sit well above 0,
  * so raw cosine is mapped linearly from FLOOR (≈ unrelated titles) to CEIL (≈ near-duplicates).
  * Measured Dec 2026 on gemini-embedding-2 @ 768-d: unrelated titles median 0.72,
@@ -128,7 +137,7 @@ export function clamp01(x: number): number {
  * Taste profile: recency-weighted sum of path embeddings minus a small,
  * recency-decayed pull away from titles that were shown and passed over.
  */
-export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = []): Float32Array {
+export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = [], intentVec?: Vec): Float32Array {
   const n = pathVecs.length;
   if (n === 0) return new Float32Array(0);
   const dims = pathVecs[0].length;
@@ -150,7 +159,13 @@ export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = []):
     // shared part would push the profile away from the very theme the user chose.
     for (const vec of vecs) items.push({ vec: rejectFrom(normalize(vec), pick), weight: -each });
   }
-  return normalize(weightedSum(items, dims));
+  const base = normalize(weightedSum(items, dims));
+  if (!intentVec) return base;
+
+  // Stated likes tilt the profile toward what they add beyond the path (their
+  // component orthogonal to it), by a fixed small angle: atan(INTENT_STRENGTH).
+  const extra = normalize(rejectFrom(normalize(intentVec), base));
+  return normalize(weightedSum([{ vec: base, weight: 1 }, { vec: extra, weight: INTENT_STRENGTH }], dims));
 }
 
 export function similarityFromCosine(cos: number): number {
@@ -223,18 +238,19 @@ export interface RoundInputs {
     path: Vec[];
     candidates: Map<TitleKey, Vec>;
     negatives?: NegativeSignal[];
+    /** Embedding of what the user said they like, if any. */
+    intent?: Vec;
   };
 }
 
 export function scoreRound({ path, candidates, window, embeddings }: RoundInputs): { mode: ScoreMode; scored: Scored[] } {
   const mode: ScoreMode = embeddings ? "embeddings" : "keywords";
-  const profile = embeddings ? tasteProfile(embeddings.path, embeddings.negatives) : null;
+  const cosines = embeddings ? embeddingCosines(candidates, embeddings) : new Map<TitleKey, number>();
 
   const scored = candidates
     .map((c) => {
-      const vec = embeddings?.candidates.get(c.key);
-      const similarity =
-        profile && vec ? similarityFromCosine(cosine(profile, vec)) : clamp01(contentSimilarity(c, path));
+      const cos = cosines.get(c.key);
+      const similarity = cos != null ? similarityFromCosine(cos) : clamp01(contentSimilarity(c, path));
       const tmdb = clamp01(tmdbSignal(c.key, window));
       const quality = qualityPrior(c.voteAverage, c.voteCount);
       const raw = clamp01(WEIGHTS.similarity * similarity + WEIGHTS.tmdb * tmdb + WEIGHTS.quality * quality);
@@ -243,6 +259,33 @@ export function scoreRound({ path, candidates, window, embeddings }: RoundInputs
     .sort((a, b) => b.raw - a.raw || a.key.localeCompare(b.key));
 
   return { mode, scored };
+}
+
+/**
+ * Cosine of each candidate to the taste profile. With stated likes, the cosines
+ * come from the tilted profile but are shifted so their mean matches the untilted
+ * profile's: any intent text shares a generic "a film I'd watch" direction with
+ * every candidate, and that alone would lift all scores (measured: +8 confidence
+ * for both "philosophical" and "explosions" on The Matrix). The intent should
+ * reorder titles, not inflate them.
+ */
+export function embeddingCosines(
+  candidates: { key: TitleKey }[],
+  embeddings: NonNullable<RoundInputs["embeddings"]>,
+): Map<TitleKey, number> {
+  const withVec = candidates.flatMap((c) => {
+    const vec = embeddings.candidates.get(c.key);
+    return vec ? [{ key: c.key, vec }] : [];
+  });
+  const base = tasteProfile(embeddings.path, embeddings.negatives);
+  const baseCos = withVec.map((c) => cosine(base, c.vec));
+  if (!embeddings.intent || withVec.length === 0) return new Map(withVec.map((c, i) => [c.key, baseCos[i]]));
+
+  const tilted = tasteProfile(embeddings.path, embeddings.negatives, embeddings.intent);
+  const tiltCos = withVec.map((c) => cosine(tilted, c.vec));
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  const shift = mean(baseCos) - mean(tiltCos);
+  return new Map(withVec.map((c, i) => [c.key, tiltCos[i] + shift]));
 }
 
 /**

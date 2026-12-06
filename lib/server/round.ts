@@ -8,10 +8,13 @@ import {
   TOP_PER_ROUND,
   WILDCARDS_PER_ROUND,
 } from "../config";
-import { listStrength, scoreRound, selectRound, type NegativeSignal, type RelatedLists, type RoundInputs } from "../scoring";
+import { RERANK_POOL, applyAdjustments, type RerankResult } from "../rerank";
+import { listStrength, scoreRound, selectRound, type NegativeSignal, type RelatedLists, type RoundInputs, type Scored } from "../scoring";
+import { normalizeIntent, roundSig } from "../session";
 import type { MediaType, RoundResult, ScoredTitle, Title, TitleKey, TitleSummary } from "../types";
 import { parseTitleKey } from "../types";
-import { embedTitles } from "./embeddings";
+import { embedIntent, embedTitles } from "./embeddings";
+import { rerank } from "./llm";
 import { getRelated, getTitles } from "./tmdb";
 
 type Ref = { mediaType: MediaType; id: number };
@@ -22,10 +25,13 @@ export interface RoundRequest {
   exclude: TitleKey[];
   /** Titles shown but not picked, with the round index they were skipped in. */
   negatives: { key: TitleKey; round: number }[];
+  /** What the user said they like (may be empty). */
+  intent?: string;
 }
 
 /** Build one round: candidates around the last title in the path, scored against the whole path. */
-export async function buildRound({ path, exclude, negatives }: RoundRequest): Promise<RoundResult> {
+export async function buildRound({ path, exclude, negatives, intent: rawIntent = "" }: RoundRequest): Promise<RoundResult> {
+  const intent = normalizeIntent(rawIntent);
   const refs = path.map(ref);
 
   // Recs + similar for each title in the signal window (cached; usually only the newest is a miss).
@@ -69,23 +75,48 @@ export async function buildRound({ path, exclude, negatives }: RoundRequest): Pr
   ]);
   const byKey = new Map(details.map((d) => [d.key, d]));
 
-  const embeddings = await tryEmbeddings(pathTitles, details, negativeTitles, recentNegatives);
+  const embeddings = await tryEmbeddings(pathTitles, details, negativeTitles, recentNegatives, intent);
   const { mode, scored } = scoreRound({ path: pathTitles, candidates: details, window, embeddings });
+  const genreOf = (k: TitleKey) => byKey.get(k)?.genres[0];
 
-  const { top, wildcards } = selectRound(scored, (k) => byKey.get(k)?.genres[0], TOP_PER_ROUND, WILDCARDS_PER_ROUND);
-  const toTitle = (s: (typeof scored)[number], wildcard: boolean): ScoredTitle => ({
+  // Gemini rerank: the top of the list plus this round's likely wildcards get a
+  // small (±10) adjustment and a one-line reason. Any failure keeps the plain scores.
+  const pre = selectRound(scored, genreOf, TOP_PER_ROUND, WILDCARDS_PER_ROUND);
+  const forLlm = dedupeBy([...scored.slice(0, RERANK_POOL), ...pre.wildcards], (s) => s.key);
+  const llm = await tryRerank(pathTitles, intent, forLlm.map((s) => ({ title: byKey.get(s.key)!, score: s.score })));
+  const final: (Scored & { llm?: number; reason?: string })[] = llm ? applyAdjustments(scored, llm.items) : scored;
+
+  const { top, wildcards } = selectRound(final, genreOf, TOP_PER_ROUND, WILDCARDS_PER_ROUND);
+  const toTitle = (s: (typeof final)[number], wildcard: boolean): ScoredTitle => ({
     ...byKey.get(s.key)!,
     score: s.score,
-    components: s.components,
+    components: { ...s.components, ...(llm && llm.items.has(s.key) ? { llm: s.llm ?? 0 } : {}) },
+    ...(s.reason ? { reason: s.reason } : {}),
     ...(wildcard ? { wildcard: true } : {}),
   });
 
   return {
-    pathSig: path.join(","),
+    pathSig: roundSig(path, intent),
     mode,
+    llm: Boolean(llm),
+    ...(llm?.summary ? { summary: llm.summary } : {}),
     center: pathTitles[pathTitles.length - 1],
     candidates: [...top.map((s) => toTitle(s, false)), ...wildcards.map((s) => toTitle(s, true))],
   };
+}
+
+async function tryRerank(
+  path: Title[],
+  intent: string,
+  candidates: { title: Title; score: number }[],
+): Promise<RerankResult | null> {
+  if (candidates.length === 0) return null;
+  try {
+    return await rerank({ path, intent, candidates });
+  } catch (err) {
+    console.warn(`[round] Gemini rerank unavailable, using unadjusted scores: ${err instanceof Error ? err.message : err}`);
+    return null;
+  }
 }
 
 /** Embed path + candidates (+ skipped titles). Any failure falls back to keyword scoring. */
@@ -94,16 +125,21 @@ async function tryEmbeddings(
   candidates: Title[],
   negativeTitles: Title[],
   negatives: { key: TitleKey; round: number }[],
+  intent: string,
 ): Promise<RoundInputs["embeddings"]> {
   try {
-    const vecs = await embedTitles(dedupeTitles([...pathTitles, ...candidates, ...negativeTitles]));
+    const [vecs, intentVec] = await Promise.all([
+      embedTitles(dedupeTitles([...pathTitles, ...candidates, ...negativeTitles])),
+      // The stated likes are optional: if just this embedding fails, score without it.
+      embedIntent(intent).catch(() => undefined),
+    ]);
     const pathVecs = pathTitles.map((t) => vecs.get(t.key));
     if (pathVecs.some((v) => !v)) return undefined;
     const negs: NegativeSignal[] = negatives.flatMap((n) => {
       const vec = vecs.get(n.key);
       return vec ? [{ vec, round: n.round }] : [];
     });
-    return { path: pathVecs as Float32Array[], candidates: vecs, negatives: negs };
+    return { path: pathVecs as Float32Array[], candidates: vecs, negatives: negs, intent: intentVec };
   } catch (err) {
     console.warn(`[round] embeddings unavailable, using keyword scoring: ${err instanceof Error ? err.message : err}`);
     return undefined;
@@ -117,7 +153,11 @@ function dedupe(list: TitleSummary[]): TitleSummary[] {
 }
 
 function dedupeTitles(list: Title[]): Title[] {
-  return [...new Map(list.map((t) => [t.key, t])).values()];
+  return dedupeBy(list, (t) => t.key);
+}
+
+function dedupeBy<T>(list: T[], key: (t: T) => string): T[] {
+  return [...new Map(list.map((t) => [key(t), t])).values()];
 }
 
 /** Rough quality prior used only for pre-ranking the pool. */

@@ -28,6 +28,16 @@ export const WILDCARDS_PER_ROUND = 2;
 /** Negative signal uses skips from at most this many recent completed rounds. */
 export const NEGATIVE_ROUNDS = 4;
 
+/** Gemini text generation for rerank + reasons (override with GEMINI_CHAT_MODEL). */
+export const LLM = {
+  model: "gemini-3.5-flash-lite",
+  timeoutMs: 12_000,
+  cacheTtlSeconds: 60 * 60 * 24 * 7,
+} as const;
+
+/** Max length of the "what you like about it" text. */
+export const MAX_INTENT_CHARS = 300;
+
 /** Gemini embeddings (override the model with GEMINI_EMBED_MODEL). */
 export const EMBEDDING = {
   model: "gemini-embedding-2",

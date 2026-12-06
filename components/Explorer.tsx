@@ -2,10 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { confidenceTrend, excludedKeys, negativeSignals } from "@/lib/session";
+import { confidenceTrend, excludedKeys, negativeSignals, roundSig } from "@/lib/session";
 import { useSession } from "@/lib/store";
 import type { RoundResult } from "@/lib/types";
 import { Breadcrumb } from "./Breadcrumb";
+import { IntentBar } from "./IntentBar";
 import { SidePanel } from "./SidePanel";
 import { Sparkline } from "./Sparkline";
 
@@ -16,10 +17,14 @@ export function Explorer() {
   const path = useSession((s) => s.path);
   const rounds = useSession((s) => s.rounds);
   const selectedKey = useSession((s) => s.selectedKey);
+  const intent = useSession((s) => s.intent);
   const { setRound, select, goDeeper, jumpTo, choose, reset } = useSession.getState();
 
   const index = path.length - 1;
-  const sig = path.map((p) => p.key).join(",");
+  const sig = roundSig(
+    path.map((p) => p.key),
+    intent,
+  );
   const round: RoundResult | null = rounds[index]?.pathSig === sig ? rounds[index] : null;
   const previous = !round && index > 0 ? rounds[index - 1] ?? null : null;
 
@@ -39,6 +44,7 @@ export function Explorer() {
         path: state.path.map((p) => p.key),
         exclude: excludedKeys(state),
         negatives: negativeSignals(state),
+        intent: state.intent,
       }),
       signal: ctrl.signal,
     })
@@ -81,6 +87,7 @@ export function Explorer() {
           Start over
         </button>
       </header>
+      <IntentBar summary={shown?.summary} />
 
       <main className="relative flex-1 overflow-hidden">
         {shown && (

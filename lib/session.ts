@@ -11,6 +11,20 @@ export interface SessionData {
   rounds: Record<number, RoundResult>;
 }
 
+/**
+ * Identifies what a round was computed for: the path plus the stated likes.
+ * Changing either one makes the current round stale, so it is recomputed.
+ */
+export function roundSig(path: TitleKey[], intent = ""): string {
+  const i = normalizeIntent(intent).toLowerCase();
+  return path.join(",") + (i ? `|${i}` : "");
+}
+
+/** Collapse whitespace; the same text everywhere (store, request, signature). */
+export function normalizeIntent(intent: string): string {
+  return intent.replace(/\s+/g, " ").trim();
+}
+
 export const emptySession = (): SessionData => ({ path: [], rounds: {} });
 
 export function startSession(seed: TitleSummary): SessionData {

@@ -57,19 +57,25 @@ export interface Title extends TitleSummary {
 /** A candidate in a round, with its confidence score. */
 export interface ScoredTitle extends Title {
   score: number;
-  components: { similarity: number; tmdb: number; quality: number };
+  /** Each 0..1; `llm` is Gemini's integer adjustment (−10..10) when the rerank ran. */
+  components: { similarity: number; tmdb: number; quality: number; llm?: number };
   wildcard?: boolean;
+  /** Gemini's short "why this fits" (present when the rerank ran). */
   reason?: string;
 }
 
 export interface RoundResult {
-  /** Path signature this round was computed for (keys joined by ","). */
+  /** Signature of the request this round answers: see roundSig() in lib/session.ts. */
   pathSig: string;
   /** "embeddings" normally; "keywords" when Gemini is unavailable. */
   mode: "embeddings" | "keywords";
   center: Title;
   /** Top matches first (best → worst), then wildcards. */
   candidates: ScoredTitle[];
+  /** True when Gemini reranked this round and wrote the reasons. */
+  llm: boolean;
+  /** One-sentence read of the user's taste so far (from the rerank). */
+  summary?: string;
 }
 
 export function parseTitleKey(raw: string): { mediaType: MediaType; id: number } | null {

@@ -5,7 +5,7 @@ sharpens a taste profile built from your **whole path**, so recommendations (and
 get more specific the deeper you go. Stop when you find something, and get a "Watch this" card with where
 it's streaming.
 
-> Status: **Phase 3**: embedding-based taste profile, negative signal, wildcards, score sparkline.
+> Status: **Phase 4**: "what do you love about it?" step, Gemini rerank with one-line reasons and a taste summary.
 
 ## Setup
 
@@ -22,7 +22,10 @@ npm run dev                  # http://localhost:3000
 | Variable         | Where to get it                                   | Needed from |
 | ---------------- | ------------------------------------------------- | ----------- |
 | `TMDB_API_KEY`   | themoviedb.org → Settings → API (v3 key **or** v4 read token) | Phase 1 |
-| `GEMINI_API_KEY` | aistudio.google.com/apikey                        | Phase 3     |
+| `GEMINI_API_KEY` | aistudio.google.com/apikey (embeddings + rerank)  | Phase 3     |
+
+Optional overrides: `GEMINI_EMBED_MODEL` (default `gemini-embedding-2`), `GEMINI_CHAT_MODEL` (default
+`gemini-3.5-flash-lite`).
 
 Keys are only read in `lib/server/*` (guarded by `server-only`). The browser talks only to `/api/*`.
 
@@ -38,7 +41,7 @@ Keys are only read in `lib/server/*` (guarded by `server-only`). The browser tal
 app/
   api/search/route.ts        GET /api/search?q=…      → movie + TV autocomplete
   api/title/[key]/route.ts   GET /api/title/movie:603 → full normalized Title
-  api/round/route.ts         POST /api/round {path, exclude} → center + 10 scored candidates
+  api/round/route.ts         POST /api/round {path, exclude, negatives, intent} → center + 10 scored candidates
 components/                  client UI (SearchBox, NetworkGraph, SidePanel, Breadcrumb, …)
 lib/
   types.ts                   Title / TitleSummary, composite keys "movie:603" | "tv:1396"
@@ -50,6 +53,8 @@ lib/
   server/tmdb.ts             TMDB client: SQLite cache, request de-duping, concurrency limit, 429 retry
   server/round.ts            candidate pool + scoring orchestration
   server/embeddings.ts       Gemini embeddings, batched + cached (falls back to keyword scoring)
+  rerank.ts                  pure LLM rerank: prompt, JSON schema, validation, ±10 adjustments (unit tested)
+  server/llm.ts              Gemini Interactions API call for the rerank, cached by prompt hash
   fingerprint.ts / vectors.ts  title text for embedding; vector math
   server/cache.ts            better-sqlite3 key/value cache at .cache/reelpath.sqlite (/tmp on Vercel)
 tests/                       Vitest
@@ -64,7 +69,7 @@ GitHub Pages can't run this app because it needs server routes to keep the API k
 deployed on Vercel instead:
 
 1. On [vercel.com/new](https://vercel.com/new), import this GitHub repo (framework auto-detects as Next.js).
-2. Under **Environment Variables**, add `TMDB_API_KEY` (and `GEMINI_API_KEY` from Phase 3).
+2. Under **Environment Variables**, add `TMDB_API_KEY` and `GEMINI_API_KEY`.
 3. Deploy. Every push to `main` redeploys automatically.
 
 On Vercel the SQLite cache lives in `/tmp`, so it's per-instance and resets on cold starts.
@@ -140,6 +145,38 @@ So similarity maps cosine 0.70 → 0 and 0.90 (sequel-level) → 1, and the logi
 Skipped titles come back in later rounds with (rightly) lower scores, which pulls the mean down a few points
 on round 2; the *ranking* gets sharper (after skipping the Toy Story sequels for Up, they drop from 98 to the
 high 80s and round 3 surfaces Inside Out 2, Monsters, Inc. and Elio). Contradictory paths drop clearly.
+
+**Stated likes (intent).** After picking the seed you're asked what you love about it: curated vibe chips
+(Mind-bending, Slow burn, Dark humor, …), the seed's own TMDB keywords as chips, and free text. It's optional,
+kept for the whole session, and editable any time from the "Looking for" bar (editing re-scores the current
+round). It's used two ways:
+
+- *Embedding:* the text is embedded ("What I want to watch: …") and the profile rotates by a fixed
+  `atan(0.2)` ≈ 11° toward what it adds beyond the path (its component orthogonal to the profile).
+- *Re-centering:* any intent text shares a generic "a film I'd watch" direction with every candidate, so the tilt
+  alone raised **all** similarities (measured on The Matrix: round confidence 76 → 84 for "philosophical" *and*
+  76 → 85 for "explosions"). Cosines from the tilted profile are therefore shifted so their round mean matches the
+  untilted profile's: the intent **reorders** candidates, it doesn't inflate them. After the fix: 76 → 75 / 75,
+  with eXistenZ and Cloud Atlas rising for "philosophical, mind-bending" and Terminator 2 and Mad Max rising for
+  "action, explosions".
+
+**Gemini rerank (Phase 4).** After embedding scores, the top 20 candidates plus the round's likely wildcards go to
+`gemini-3.5-flash-lite` with the path (title, year, one-line synopsis) and your stated likes. It returns, as
+schema-validated JSON:
+
+- an integer **adjustment** per candidate, clamped to **−10…+10** and added to the score. Most land in −3…+3, so
+  the LLM nudges the ranking and can't invent confidence.
+- a **reason** of at most 12 words, shown in the tooltip and side panel.
+- a one-sentence **taste summary**, shown under the header.
+
+The round is then re-selected (top 8 + wildcards) on the adjusted scores, and the side panel shows the
+adjustment as "Gemini rerank ±N". Responses are cached by a hash of model + prompt, so revisiting a round costs
+nothing. Any failure (no key, timeout of 12 s, bad JSON) falls back to the unadjusted scores without reasons.
+
+*API note:* Google's docs now steer text generation to the **Interactions API** (`POST /v1beta/interactions`,
+header `Api-Revision: 2026-05-20`, structured output via `response_format`), and list `gemini-2.5-flash` as
+deprecated, so that's what's used instead of the older `generateContent`. Expect around 1.5–2 s per uncached
+round.
 
 ## Attribution
 

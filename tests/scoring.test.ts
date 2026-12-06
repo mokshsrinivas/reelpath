@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  INTENT_STRENGTH,
   NEGATIVE,
   RECENCY_DECAY,
   SIMILAR_LIST_WEIGHT,
   calibrate,
   contentSimilarity,
+  embeddingCosines,
   jaccard,
   listStrength,
   qualityPrior,
@@ -106,6 +108,35 @@ describe("tasteProfile: negative signal", () => {
       { vec: Z, round: -1 },
     ]);
     expect(Array.from(p)).toEqual(Array.from(base));
+  });
+});
+
+describe("tasteProfile: stated likes (intent)", () => {
+  it("tilts the profile toward what the intent adds, by a fixed small angle", () => {
+    const base = tasteProfile([X]);
+    const p = tasteProfile([X], [], [0.6, 0.8, 0]); // intent shares X, adds Y
+    expect(cosine(p, Y)).toBeGreaterThan(cosine(base, Y));
+    expect(Math.atan2(p[1], p[0])).toBeCloseTo(Math.atan(INTENT_STRENGTH));
+    expect(magnitude(p)).toBeCloseTo(1);
+  });
+
+  it("an intent the path already expresses changes nothing", () => {
+    expect(Array.from(tasteProfile([X, X], [], X))).toEqual(Array.from(tasteProfile([X, X])));
+  });
+
+  it("reorders candidates without raising the round's mean similarity", () => {
+    const cands = new Map<TitleKey, number[]>([
+      [k(1), [0.8, 0.6, 0]], // leans toward Y
+      [k(2), [0.8, 0, 0.6]], // leans toward Z
+      [k(3), [0.9, 0.3, 0.3]],
+    ]);
+    const keys = [...cands.keys()].map((key) => ({ key }));
+    const plain = embeddingCosines(keys, { path: [X], candidates: cands });
+    const likesY = embeddingCosines(keys, { path: [X], candidates: cands, intent: [0.5, 0.8, 0.3] });
+    const mean = (m: Map<TitleKey, number>) => [...m.values()].reduce((s, x) => s + x, 0) / m.size;
+    expect(mean(likesY)).toBeCloseTo(mean(plain));
+    expect(plain.get(k(1))).toBeCloseTo(plain.get(k(2))!);
+    expect(likesY.get(k(1))!).toBeGreaterThan(likesY.get(k(2))!);
   });
 });
 

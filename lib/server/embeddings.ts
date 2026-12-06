@@ -67,26 +67,32 @@ async function embedBatch(m: string, texts: string[]): Promise<Float32Array[]> {
   return list.map((e) => normalize(Float32Array.from(e.values ?? [])));
 }
 
-/** Embed each title's fingerprint; only cache misses hit the API. */
-export async function embedTitles(titles: Title[]): Promise<Map<TitleKey, Float32Array>> {
+/** Embed arbitrary texts (cached by model + dims + text hash); returns vectors in input order. */
+export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   const m = model();
-  const texts = new Map(titles.map((t) => [t.key, fingerprint(t)]));
-  const keyFor = new Map([...texts].map(([k, text]) => [k, cacheKey(m, text)]));
-  const cached = vectorsGet([...new Set(keyFor.values())]);
-
-  const missing = [...texts].filter(([k]) => !cached.has(keyFor.get(k)!));
+  const keys = texts.map((t) => cacheKey(m, t));
+  const cached = vectorsGet([...new Set(keys)]);
+  const missing = [...new Map(texts.map((t, i) => [keys[i], t])).entries()].filter(([k]) => !cached.has(k));
   for (let i = 0; i < missing.length; i += BATCH_SIZE) {
     const chunk = missing.slice(i, i + BATCH_SIZE);
-    const vecs = await embedBatch(m, chunk.map(([, text]) => text));
-    const entries: [string, Float32Array][] = chunk.map(([k], j) => [keyFor.get(k)!, vecs[j]]);
+    const vecs = await embedBatch(m, chunk.map(([, t]) => t));
+    const entries: [string, Float32Array][] = chunk.map(([k], j) => [k, vecs[j]]);
     vectorsSet(entries);
-    for (const [ck, v] of entries) cached.set(ck, v);
+    for (const [k, v] of entries) cached.set(k, v);
   }
+  return keys.map((k) => cached.get(k)!);
+}
 
-  const out = new Map<TitleKey, Float32Array>();
-  for (const [k, ck] of keyFor) {
-    const v = cached.get(ck);
-    if (v) out.set(k, v);
-  }
-  return out;
+/** Embed each title's fingerprint; only cache misses hit the API. */
+export async function embedTitles(titles: Title[]): Promise<Map<TitleKey, Float32Array>> {
+  const vecs = await embedTexts(titles.map(fingerprint));
+  return new Map(titles.map((t, i) => [t.key, vecs[i]]));
+}
+
+/** Embed what the user said they like, phrased like a viewer's request. */
+export async function embedIntent(intent: string): Promise<Float32Array | undefined> {
+  const text = intent.trim();
+  if (!text) return undefined;
+  const [vec] = await embedTexts([`What I want to watch: ${text}`]);
+  return vec;
 }

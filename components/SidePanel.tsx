@@ -40,7 +40,7 @@ export function SidePanel({
 
       <div className="flex gap-4">
         {poster && <img src={poster} alt="" className="w-24 shrink-0 self-start rounded-xl ring-1 ring-white/10" />}
-        <div className="min-w-0 pr-6">
+        <div className="min-w-0 flex-1 pr-6">
           <div className="flex items-center gap-2 text-xs text-muted">
             <MediaBadge type={title.mediaType} />
             {title.year && <span>{title.year}</span>}
@@ -63,6 +63,19 @@ export function SidePanel({
                 <Bar label="Taste match" value={scored.components.similarity} />
                 <Bar label="TMDB agreement" value={scored.components.tmdb} />
                 <Bar label="Quality" value={scored.components.quality} />
+                {scored.components.llm != null && (
+                  <div className="flex items-center gap-2" title="Gemini's adjustment after reading your whole path and what you said you like (−10 to +10).">
+                    <span className="w-28 shrink-0">Gemini rerank</span>
+                    <span
+                      className={`tabular-nums ${
+                        scored.components.llm > 0 ? "text-accent-2" : scored.components.llm < 0 ? "text-red-300/80" : ""
+                      }`}
+                    >
+                      {scored.components.llm > 0 ? "+" : scored.components.llm < 0 ? "−" : "±"}
+                      {Math.abs(scored.components.llm)}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

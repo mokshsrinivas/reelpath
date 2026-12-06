@@ -2,7 +2,8 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { emptySession, pushTitle, startSession, truncateTo, type SessionData } from "./session";
+import { MAX_INTENT_CHARS } from "./config";
+import { emptySession, normalizeIntent, pushTitle, startSession, truncateTo, type SessionData } from "./session";
 import type { RoundResult, Title, TitleKey, TitleSummary } from "./types";
 
 interface SessionStore extends SessionData {
@@ -10,6 +11,10 @@ interface SessionStore extends SessionData {
   selectedKey: TitleKey | null;
   /** Set when the user picks "Watch this"; ends the session. */
   chosen: Title | null;
+  /** What the user said they like about the seed (chips + free text). Kept for the whole session. */
+  intent: string;
+  /** True right after picking a seed, until the "what do you like about it?" step is answered or skipped. */
+  intentPending: boolean;
 
   start: (seed: TitleSummary) => void;
   goDeeper: (t: TitleSummary) => void;
@@ -17,6 +22,7 @@ interface SessionStore extends SessionData {
   setRound: (index: number, round: RoundResult) => void;
   select: (key: TitleKey | null) => void;
   choose: (t: Title) => void;
+  setIntent: (intent: string) => void;
   reset: () => void;
 }
 
@@ -32,22 +38,32 @@ export const useSession = create<SessionStore>()(
       ...emptySession(),
       selectedKey: null,
       chosen: null,
+      intent: "",
+      intentPending: false,
 
-      start: (seed) => set({ ...startSession(toSummary(seed)), selectedKey: null, chosen: null }),
+      start: (seed) =>
+        set({ ...startSession(toSummary(seed)), selectedKey: null, chosen: null, intent: "", intentPending: true }),
       goDeeper: (t) => set((s) => ({ ...pushTitle(s, toSummary(t)), selectedKey: null })),
       jumpTo: (index) => set((s) => ({ ...truncateTo(s, index), selectedKey: null })),
       setRound: (index, round) => set((s) => ({ rounds: { ...s.rounds, [index]: round } })),
       select: (key) => set({ selectedKey: key }),
       choose: (t) => set({ chosen: t, selectedKey: null }),
-      reset: () => set({ ...emptySession(), selectedKey: null, chosen: null }),
+      setIntent: (intent) => set({ intent: normalizeIntent(intent).slice(0, MAX_INTENT_CHARS), intentPending: false }),
+      reset: () => set({ ...emptySession(), selectedKey: null, chosen: null, intent: "", intentPending: false }),
     }),
     {
       name: "reelpath-session",
       // Bump when RoundResult's shape changes; older saved sessions are discarded.
-      version: 3,
-      migrate: () => ({ ...emptySession(), chosen: null }) as unknown as SessionStore,
+      version: 4,
+      migrate: () => ({ ...emptySession(), chosen: null, intent: "", intentPending: false }) as unknown as SessionStore,
       storage: createJSONStorage(() => sessionStorage),
-      partialize: (s) => ({ path: s.path, rounds: s.rounds, chosen: s.chosen }),
+      partialize: (s) => ({
+        path: s.path,
+        rounds: s.rounds,
+        chosen: s.chosen,
+        intent: s.intent,
+        intentPending: s.intentPending,
+      }),
       // Rehydrated manually after mount to avoid a server/client mismatch.
       skipHydration: true,
     },

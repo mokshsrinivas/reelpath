@@ -1,0 +1,146 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { MAX_INTENT_CHARS } from "@/lib/config";
+import type { Title, TitleKey } from "@/lib/types";
+
+/** Broad "what I like about it" vibes; the seed's own TMDB keywords are added after these. */
+export const VIBES = [
+  "Mind-bending",
+  "Dark humor",
+  "Slow burn",
+  "Feel-good",
+  "Twisty plot",
+  "Great characters",
+  "Visually stunning",
+  "Fast-paced",
+  "Emotional",
+  "Cozy",
+  "Suspense",
+  "World-building",
+] as const;
+
+const SEP = ", ";
+
+/** "a, b, some free text" → chips that match an option + the leftover free text. */
+export function splitIntent(intent: string, options: string[]): { chips: string[]; text: string } {
+  const lower = new Map(options.map((o) => [o.toLowerCase(), o]));
+  const chips: string[] = [];
+  const rest: string[] = [];
+  for (const part of intent.split(",").map((p) => p.trim()).filter(Boolean)) {
+    const match = lower.get(part.toLowerCase());
+    if (match && !chips.includes(match)) chips.push(match);
+    else rest.push(part);
+  }
+  return { chips, text: rest.join(SEP) };
+}
+
+export function joinIntent(chips: string[], text: string): string {
+  return [...chips, text.trim()].filter(Boolean).join(SEP).slice(0, MAX_INTENT_CHARS);
+}
+
+/** Seed keywords worth offering as chips: short, readable, not already a vibe. */
+export function keywordChips(t: Title | null, max = 6): string[] {
+  if (!t) return [];
+  const vibes = new Set(VIBES.map((v) => v.toLowerCase()));
+  return t.keywords
+    .filter((k) => k.length >= 3 && k.length <= 22 && !vibes.has(k.toLowerCase()) && !/\d{4}|based on|sequel/i.test(k))
+    .slice(0, max);
+}
+
+/** Load the full title (for its keywords). Cached server-side, so this is cheap. */
+export function useTitleDetails(key: TitleKey | undefined): Title | null {
+  const [state, setState] = useState<{ key: TitleKey; title: Title } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const ctrl = new AbortController();
+    fetch(`/api/title/${encodeURIComponent(key)}`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { title?: Title } | null) => body?.title && setState({ key, title: body.title }))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [key]);
+  return state && state.key === key ? state.title : null;
+}
+
+/** Chips + free text. Controlled by `initial`; calls onSubmit with the joined string. */
+export function IntentPicker({
+  initial,
+  keywords,
+  submitLabel,
+  onSubmit,
+  onCancel,
+  cancelLabel = "Skip",
+  autoFocus,
+}: {
+  initial: string;
+  keywords: string[];
+  submitLabel: string;
+  onSubmit: (intent: string) => void;
+  onCancel: () => void;
+  cancelLabel?: string;
+  autoFocus?: boolean;
+}) {
+  const options = useMemo(() => [...VIBES, ...keywords], [keywords]);
+  const start = useMemo(() => splitIntent(initial, options), [initial, options]);
+  const [chips, setChips] = useState<string[]>(start.chips);
+  const [text, setText] = useState(start.text);
+  const value = joinIntent(chips, text);
+
+  const toggle = (c: string) => setChips((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(value);
+      }}
+    >
+      <div className="flex flex-wrap gap-2">
+        {options.map((o, i) => {
+          const on = chips.includes(o);
+          return (
+            <button
+              key={o}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(o)}
+              className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                on
+                  ? "border-accent bg-accent/20 text-foreground"
+                  : `border-border bg-surface-2/60 text-muted hover:border-accent/50 hover:text-foreground ${
+                      i >= VIBES.length ? "italic" : ""
+                    }`
+              }`}
+            >
+              {o}
+            </button>
+          );
+        })}
+      </div>
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={MAX_INTENT_CHARS}
+        autoFocus={autoFocus}
+        placeholder="Or in your own words: “the banter”, “morally grey leads”…"
+        className="mt-4 w-full rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm outline-none placeholder:text-muted/70 focus:border-accent/70"
+      />
+      <div className="mt-4 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-xl px-4 py-2.5 text-sm text-muted transition hover:bg-surface-2 hover:text-foreground"
+        >
+          {cancelLabel}
+        </button>
+        <button
+          type="submit"
+          className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-lg shadow-accent/25 transition hover:brightness-110"
+        >
+          {submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+}

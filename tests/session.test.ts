@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { excludedKeys, negativeSignals, pushTitle, skipCounts, startSession, confidenceTrend, truncateTo, type SessionData } from "@/lib/session";
+import {
+  confidenceTrend,
+  excludedKeys,
+  negativeSignals,
+  normalizeIntent,
+  pushTitle,
+  roundSig,
+  skipCounts,
+  startSession,
+  truncateTo,
+  type SessionData,
+} from "@/lib/session";
 import type { RoundResult, ScoredTitle, Title, TitleKey, TitleSummary } from "@/lib/types";
 
 const summary = (key: string): TitleSummary => ({
@@ -18,6 +29,7 @@ const summary = (key: string): TitleSummary => ({
 const round = (center: string, shown: string[], top = 50): RoundResult => ({
   pathSig: center,
   mode: "embeddings",
+  llm: false,
   center: summary(center) as Title,
   candidates: shown.map((k, i) => ({ ...summary(k), score: top - i }) as ScoredTitle),
 });
@@ -104,5 +116,23 @@ describe("pushTitle / confidenceTrend", () => {
     s.rounds[2].candidates.push({ ...s.rounds[2].candidates[0], key: "movie:99" as TitleKey, score: 1, wildcard: true });
     expect(confidenceTrend(s).map((t) => t.value)).toEqual([39, 55, 70]); // (40+39+38)/3, (55+54)/2, (70+69)/2
     expect(confidenceTrend(s).map((t) => t.label)).toEqual(["movie:1", "movie:2", "movie:3"]);
+  });
+});
+
+describe("roundSig", () => {
+  it("is the path alone when no likes are given", () => {
+    expect(roundSig(["movie:1", "tv:2"])).toBe("movie:1,tv:2");
+    expect(roundSig(["movie:1"], "   ")).toBe("movie:1");
+  });
+
+  it("changes when the stated likes change, ignoring case and spacing", () => {
+    const a = roundSig(["movie:1"], "Slow burn,  dark humor");
+    expect(a).not.toBe(roundSig(["movie:1"]));
+    expect(a).toBe(roundSig(["movie:1"], " slow burn, dark   humor "));
+    expect(a).not.toBe(roundSig(["movie:1"], "fast-paced"));
+  });
+
+  it("normalizeIntent collapses whitespace", () => {
+    expect(normalizeIntent("  a \n b  ")).toBe("a b");
   });
 });
