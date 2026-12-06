@@ -1,0 +1,105 @@
+"use client";
+
+import { posterUrl } from "@/lib/images";
+import type { ScoredTitle, Title } from "@/lib/types";
+import { MediaBadge } from "./MediaBadge";
+import { scoreColor } from "@/lib/score-color";
+import { TitleDetails } from "./TitleDetails";
+
+export function SidePanel({
+  title,
+  isCenter,
+  onClose,
+  onDeeper,
+  onWatch,
+}: {
+  title: Title | ScoredTitle;
+  isCenter: boolean;
+  onClose: () => void;
+  onDeeper: () => void;
+  onWatch: () => void;
+}) {
+  const scored = "score" in title ? title : null;
+  const poster = posterUrl(title.posterPath, "w342");
+
+  return (
+    <aside
+      className="absolute inset-x-0 bottom-0 z-20 max-h-[70%] overflow-y-auto rounded-t-3xl border border-border bg-surface/95 p-5 shadow-2xl shadow-black/60 backdrop-blur-xl
+                 md:inset-y-4 md:right-4 md:left-auto md:max-h-none md:w-[23rem] md:rounded-3xl"
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close details"
+        className="absolute top-3 right-3 grid size-8 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-foreground"
+      >
+        <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.75}>
+          <path d="m4 4 8 8M12 4l-8 8" strokeLinecap="round" />
+        </svg>
+      </button>
+
+      <div className="flex gap-4">
+        {poster && <img src={poster} alt="" className="w-24 shrink-0 self-start rounded-xl ring-1 ring-white/10" />}
+        <div className="min-w-0 pr-6">
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <MediaBadge type={title.mediaType} />
+            {title.year && <span>{title.year}</span>}
+          </div>
+          <h2 className="mt-1 text-xl leading-tight font-semibold tracking-tight">{title.title}</h2>
+          {scored ? (
+            <div className="mt-2">
+              <div className="flex items-baseline gap-1">
+                <span className="text-2xl font-semibold tabular-nums" style={{ color: scoreColor(scored.score) }}>
+                  {scored.score}
+                </span>
+                <span className="text-xs text-muted">/ 100 match</span>
+              </div>
+              <div className="mt-1 space-y-1 text-[11px] text-muted">
+                <Bar label="Content overlap" value={scored.components.content} />
+                <Bar label="TMDB agreement" value={scored.components.tmdb} />
+              </div>
+            </div>
+          ) : (
+            isCenter && <p className="mt-2 text-xs text-accent">Your current pick</p>
+          )}
+        </div>
+      </div>
+
+      {scored?.reason && <p className="mt-4 text-sm text-foreground/90">“{scored.reason}”</p>}
+
+      <div className="mt-4">
+        <TitleDetails t={title} compact />
+      </div>
+
+      <div className="sticky -bottom-5 -mx-5 mt-5 flex gap-2 bg-gradient-to-t from-surface via-surface/95 to-transparent px-5 pt-4 pb-5">
+        {!isCenter && (
+          <button
+            type="button"
+            onClick={onDeeper}
+            className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-accent/25 transition hover:brightness-110"
+          >
+            Go deeper
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onWatch}
+          className="flex-1 rounded-xl border border-border bg-surface-2 px-4 py-2.5 text-sm font-medium transition hover:border-accent-2/60 hover:text-accent-2"
+        >
+          Watch this
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function Bar({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-28 shrink-0">{label}</span>
+      <span className="h-1 flex-1 overflow-hidden rounded-full bg-surface-2">
+        <span className="block h-full rounded-full bg-accent/70" style={{ width: `${Math.round(value * 100)}%` }} />
+      </span>
+    </div>
+  );
+}

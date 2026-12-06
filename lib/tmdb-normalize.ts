@@ -86,6 +86,25 @@ export function normalizeSearchResults(results: RawListItem[]): TitleSummary[] {
     .map((r) => normalizeSummary(r, r.media_type));
 }
 
+/**
+ * Re-rank autocomplete results. TMDB's own order is text-relevance only, so
+ * "inception" puts "Bikini Inception" above far better-known titles. Blend:
+ * title match (exact > prefix > contains) + how widely seen it is (log votes,
+ * log popularity) + a small nudge to keep TMDB's order as a tie-breaker.
+ */
+export function rankSearchResults(results: TitleSummary[], query: string): TitleSummary[] {
+  const q = query.trim().toLowerCase();
+  const score = (t: TitleSummary, i: number) => {
+    const name = t.title.toLowerCase();
+    const match = name === q ? 2 : name.startsWith(q) ? 1 : name.includes(q) ? 0.4 : 0;
+    return match + Math.log10(t.voteCount + 1) * 0.8 + Math.log10(t.popularity + 1) * 0.5 - i * 0.08;
+  };
+  return results
+    .map((t, i) => ({ t, s: score(t, i) }))
+    .sort((a, b) => b.s - a.s)
+    .map((x) => x.t);
+}
+
 function providers(list: RawProvider[] | undefined): Provider[] {
   return (list ?? [])
     .slice()

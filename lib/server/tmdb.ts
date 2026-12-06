@@ -7,6 +7,7 @@ import {
   normalizeDetails,
   normalizeSearchResults,
   normalizeSummary,
+  rankSearchResults,
   type RawDetails,
   type RawListItem,
 } from "../tmdb-normalize";
@@ -81,7 +82,7 @@ export async function searchTitles(query: string): Promise<TitleSummary[]> {
     { query: q, include_adult: "false", language: "en-US", page: "1" },
     TTL.search,
   );
-  return normalizeSearchResults(data.results).slice(0, SEARCH_MAX_RESULTS);
+  return rankSearchResults(normalizeSearchResults(data.results), q).slice(0, SEARCH_MAX_RESULTS);
 }
 
 export async function getTitle(mediaType: MediaType, id: number): Promise<Title> {

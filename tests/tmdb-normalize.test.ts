@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDetails, normalizeSearchResults } from "@/lib/tmdb-normalize";
+import { normalizeDetails, normalizeSearchResults, rankSearchResults } from "@/lib/tmdb-normalize";
 import { parseTitleKey } from "@/lib/types";
 
 describe("parseTitleKey", () => {
@@ -28,6 +28,18 @@ describe("normalizeSearchResults", () => {
   it("handles missing dates", () => {
     const [t] = normalizeSearchResults([{ id: 5, media_type: "movie", title: "X", release_date: "" }]);
     expect(t.year).toBeNull();
+  });
+});
+
+describe("rankSearchResults", () => {
+  it("puts a widely-seen exact match above an obscure earlier result", () => {
+    const [obscure, famous, oldNamesake] = normalizeSearchResults([
+      { id: 1, media_type: "movie", title: "Bikini Inception", vote_count: 40, popularity: 3 },
+      { id: 2, media_type: "movie", title: "Inception", vote_count: 38000, popularity: 60 },
+      { id: 3, media_type: "movie", title: "Inception", vote_count: 2, popularity: 0.5 },
+    ]);
+    const out = rankSearchResults([obscure, oldNamesake, famous], "inception");
+    expect(out[0].key).toBe("movie:2");
   });
 });
 

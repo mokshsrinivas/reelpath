@@ -20,9 +20,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans">
+      <body className="flex h-dvh flex-col overflow-hidden font-sans">
         {children}
-        <footer className="mt-auto px-6 py-6 text-center text-xs text-muted">
+        <footer className="shrink-0 px-6 py-2 text-center text-[11px] text-muted/80">
           This product uses the TMDB API but is not endorsed or certified by TMDB.
         </footer>
       </body>

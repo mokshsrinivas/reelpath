@@ -54,6 +54,21 @@ export interface Title extends TitleSummary {
   providers: WatchProviders | null;
 }
 
+/** A candidate in a round, with its confidence score. */
+export interface ScoredTitle extends Title {
+  score: number;
+  components: { content: number; tmdb: number };
+  wildcard?: boolean;
+  reason?: string;
+}
+
+export interface RoundResult {
+  /** Path signature this round was computed for (keys joined by ","). */
+  pathSig: string;
+  center: Title;
+  candidates: ScoredTitle[];
+}
+
 export function parseTitleKey(raw: string): { mediaType: MediaType; id: number } | null {
   const m = /^(movie|tv):(\d{1,10})$/.exec(raw);
   if (!m) return null;

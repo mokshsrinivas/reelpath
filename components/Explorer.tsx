@@ -1,0 +1,139 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
+import { excludedKeys } from "@/lib/session";
+import { useSession } from "@/lib/store";
+import type { RoundResult } from "@/lib/types";
+import { Breadcrumb } from "./Breadcrumb";
+import { SidePanel } from "./SidePanel";
+
+// The graph library touches `window` on import, so render it client-only.
+const NetworkGraph = dynamic(() => import("./NetworkGraph"), { ssr: false });
+
+export function Explorer() {
+  const path = useSession((s) => s.path);
+  const rounds = useSession((s) => s.rounds);
+  const selectedKey = useSession((s) => s.selectedKey);
+  const { setRound, select, goDeeper, jumpTo, choose, reset } = useSession.getState();
+
+  const index = path.length - 1;
+  const sig = path.map((p) => p.key).join(",");
+  const round: RoundResult | null = rounds[index]?.pathSig === sig ? rounds[index] : null;
+  const previous = !round && index > 0 ? rounds[index - 1] ?? null : null;
+
+  const [error, setError] = useState<{ sig: string; message: string } | null>(null);
+  const [retry, setRetry] = useState(0);
+  const failed = error?.sig === sig ? error.message : null;
+
+  // Fetch the round for the current path whenever it is missing.
+  useEffect(() => {
+    if (round) return;
+    const ctrl = new AbortController();
+    const state = useSession.getState();
+    fetch("/api/round", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: state.path.map((p) => p.key), exclude: excludedKeys(state) }),
+      signal: ctrl.signal,
+    })
+      .then(async (res) => {
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error ?? "Couldn't build recommendations.");
+        setRound(index, body as RoundResult);
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) setError({ sig, message: e instanceof Error ? e.message : String(e) });
+      });
+    return () => ctrl.abort();
+  }, [sig, round, index, retry, setRound]);
+
+  const shown = round ?? previous;
+  const selected =
+    shown && selectedKey
+      ? selectedKey === shown.center.key
+        ? shown.center
+        : shown.candidates.find((c) => c.key === selectedKey) ?? null
+      : null;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="z-10 flex items-center gap-3 border-b border-border/60 bg-background/70 px-4 py-2.5 backdrop-blur">
+        <button type="button" onClick={reset} className="shrink-0 text-xs font-semibold tracking-[0.2em] text-accent uppercase">
+          Reelpath
+        </button>
+        <span className="h-5 w-px shrink-0 bg-border" />
+        <Breadcrumb path={path} onJump={jumpTo} />
+        <button
+          type="button"
+          onClick={reset}
+          className="shrink-0 rounded-full px-3 py-1.5 text-xs text-muted transition hover:bg-surface-2 hover:text-foreground"
+        >
+          Start over
+        </button>
+      </header>
+
+      <main className="relative flex-1 overflow-hidden">
+        {shown && (
+          <NetworkGraph
+            key={shown.pathSig}
+            round={shown}
+            selectedKey={selectedKey}
+            onSelect={select}
+            dimmed={!round}
+          />
+        )}
+
+        {!round && !failed && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <div className="flex items-center gap-3 rounded-full border border-border bg-surface/90 px-4 py-2 text-sm text-muted shadow-xl backdrop-blur">
+              <span className="size-4 animate-spin rounded-full border-2 border-muted/40 border-t-accent" />
+              Mapping titles around <span className="text-foreground">{path[index]?.title}</span>…
+            </div>
+          </div>
+        )}
+
+        {failed && (
+          <div className="absolute inset-0 grid place-items-center p-6">
+            <div className="max-w-sm rounded-2xl border border-border bg-surface p-5 text-center">
+              <p className="text-sm text-red-300">{failed}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setRetry((n) => n + 1);
+                }}
+                className="mt-3 rounded-lg bg-surface-2 px-3 py-1.5 text-sm hover:bg-border"
+              >
+                Try again
+              </button>
+            </div>
+          </div>
+        )}
+
+        {round && round.candidates.length === 0 && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-8 text-center text-sm text-muted">
+            No more recommendations from here. Try jumping back a step.
+          </div>
+        )}
+
+        {round && !selected && round.candidates.length > 0 && (
+          <p className="pointer-events-none absolute inset-x-0 top-3 text-center text-xs text-muted/80">
+            Click a title to see details. Bigger and closer means a better match.
+          </p>
+        )}
+
+        {selected && round && (
+          <SidePanel
+            key={selected.key}
+            title={selected}
+            isCenter={selected.key === round.center.key}
+            onClose={() => select(null)}
+            onDeeper={() => goDeeper(selected)}
+            onWatch={() => choose(selected)}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

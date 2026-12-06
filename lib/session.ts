@@ -1,0 +1,62 @@
+/**
+ * Pure session helpers: the path, the rounds shown along it, and what was skipped.
+ * The Zustand store (lib/store.ts) is a thin wrapper around these.
+ */
+import type { RoundResult, TitleKey, TitleSummary } from "./types";
+
+export interface SessionData {
+  /** Clicked titles, seed first. The last one is the current center. */
+  path: TitleSummary[];
+  /** rounds[i] = the network shown while path[i] was the center. */
+  rounds: Record<number, RoundResult>;
+}
+
+export const emptySession = (): SessionData => ({ path: [], rounds: {} });
+
+export function startSession(seed: TitleSummary): SessionData {
+  return { path: [seed], rounds: {} };
+}
+
+export function pushTitle(s: SessionData, t: TitleSummary): SessionData {
+  if (s.path.some((p) => p.key === t.key)) return s;
+  return { ...s, path: [...s.path, t] };
+}
+
+/**
+ * Jump back to path[index]: drop everything after it, and drop the round at
+ * `index` too so it is recomputed (its exclusions may have changed).
+ */
+export function truncateTo(s: SessionData, index: number): SessionData {
+  if (index < 0 || index >= s.path.length) return s;
+  const rounds: Record<number, RoundResult> = {};
+  for (const [k, v] of Object.entries(s.rounds)) if (Number(k) < index) rounds[Number(k)] = v;
+  return { path: s.path.slice(0, index + 1), rounds };
+}
+
+/**
+ * How many times each title was shown and passed over. Derived from completed
+ * rounds only (rounds whose center has a successor in the path), so truncating
+ * the path automatically "un-skips" titles.
+ */
+export function skipCounts(s: SessionData): Map<TitleKey, number> {
+  const counts = new Map<TitleKey, number>();
+  for (let i = 0; i < s.path.length - 1; i++) {
+    const round = s.rounds[i];
+    if (!round) continue;
+    const picked = s.path[i + 1].key;
+    for (const c of round.candidates) {
+      if (c.key !== picked) counts.set(c.key, (counts.get(c.key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** Titles skipped at least `times` times are excluded from future rounds. */
+export function excludedKeys(s: SessionData, times = 2): TitleKey[] {
+  return [...skipCounts(s)].filter(([, n]) => n >= times).map(([k]) => k);
+}
+
+/** Top candidate score per round, in path order (for the sparkline). */
+export function topScores(s: SessionData): number[] {
+  return s.path.map((_, i) => s.rounds[i]?.candidates[0]?.score).filter((x): x is number => x != null);
+}

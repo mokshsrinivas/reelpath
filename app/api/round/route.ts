@@ -1,0 +1,26 @@
+import { z } from "zod";
+import { errorResponse } from "@/lib/server/http";
+import { buildRound } from "@/lib/server/round";
+import type { TitleKey } from "@/lib/types";
+
+const key = z.string().regex(/^(movie|tv):\d{1,10}$/) as unknown as z.ZodType<TitleKey>;
+
+const Body = z.object({
+  path: z.array(key).min(1).max(50),
+  exclude: z.array(key).max(500).default([]),
+});
+
+/** POST /api/round { path: ["movie:603", …], exclude: [...] } → RoundResult */
+export async function POST(request: Request) {
+  let body: z.infer<typeof Body>;
+  try {
+    body = Body.parse(await request.json());
+  } catch {
+    return Response.json({ error: "Invalid request body." }, { status: 400 });
+  }
+  try {
+    return Response.json(await buildRound(body));
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
