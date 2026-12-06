@@ -15,6 +15,8 @@ export interface RerankInput {
   /** What the user said they like (may be empty). */
   intent: string;
   candidates: { title: Title; score: number }[];
+  /** Titles the user marked "Not for me" (may be empty). */
+  disliked?: Title[];
 }
 
 export interface RerankItem {
@@ -44,20 +46,22 @@ export function label(t: Title): string {
 
 export const SYSTEM_INSTRUCTION = `You are the reranking step of a movie and TV recommender.
 The user started from one title and kept clicking titles they liked; that ordered path (oldest first) is their taste.
-They may also have said, in their own words, what they like.
+They may also have said, in their own words, what they like, and marked some titles "not for me".
 For each candidate, judge how well it fits the WHOLE path and their stated likes (recent picks matter most).
+Push down candidates that resemble a "not for me" title in the ways it differs from the path (not merely for sharing the path's theme).
 Return:
 - "adjustment": an integer from -10 to 10 added to the candidate's current score. Most should be small (-3..3). Use large values only for clear mismatches or clear standouts the score missed. Do not raise everything.
 - "reason": at most 12 words, specific and concrete, about why it fits (or doesn't) this path. Lowercase fragments, no title names, no hype. Example: "nostalgic summer job, awkward lead, bittersweet ending".
 - "summary": one sentence, second person, about what they seem to be looking for (e.g. "You're after slow-burn crime stories about ordinary people breaking bad.").
 Use each candidate's "id" exactly as given.`;
 
-export function buildRerankPrompt({ path, intent, candidates }: RerankInput): string {
+export function buildRerankPrompt({ path, intent, candidates, disliked = [] }: RerankInput): string {
   const lines = [
     "PATH (oldest first):",
     ...path.map((t, i) => `${i + 1}. ${label(t)}: ${oneLine(t, 140)}`),
     "",
     `STATED LIKES: ${intent.trim() ? clip(intent.trim(), 300) : "(none given)"}`,
+    ...(disliked.length ? ["", "NOT FOR ME:", ...disliked.slice(-10).map((t) => `- ${label(t)}: ${oneLine(t, 120)}`)] : []),
     "",
     "CANDIDATES:",
     ...candidates.map(

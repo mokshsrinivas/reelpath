@@ -12,12 +12,15 @@ export function SidePanel({
   onClose,
   onDeeper,
   onWatch,
+  onDislike,
 }: {
   title: Title | ScoredTitle;
   isCenter: boolean;
   onClose: () => void;
   onDeeper: () => void;
   onWatch: () => void;
+  /** "Not for me": hide this title and steer away from it. */
+  onDislike?: () => void;
 }) {
   const scored = "score" in title ? title : null;
   const poster = posterUrl(title.posterPath, "w342");
@@ -85,6 +88,20 @@ export function SidePanel({
       </div>
 
       {scored?.reason && <p className="mt-4 text-sm text-foreground/90">“{scored.reason}”</p>}
+
+      {!isCenter && onDislike && (
+        <button
+          type="button"
+          onClick={onDislike}
+          title="Hide this title and steer recommendations away from what makes it different"
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs text-muted transition hover:border-red-300/50 hover:text-red-200"
+        >
+          <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={1.5}>
+            <path d="M5 9.5V3.2c0-.4.3-.7.7-.7h5.1c.5 0 .9.3 1 .8l1 4.6c.1.6-.3 1.1-.9 1.1H9.3l.5 2.6c.1.6-.3 1.2-.9 1.2-.3 0-.5-.1-.6-.4L5 9.5Zm0 0H3.2a.7.7 0 0 1-.7-.7V3.2c0-.4.3-.7.7-.7H5" strokeLinejoin="round" />
+          </svg>
+          Not for me
+        </button>
+      )}
 
       <div className="mt-4">
         <TitleDetails t={title} compact />

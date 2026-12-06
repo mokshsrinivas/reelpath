@@ -13,13 +13,20 @@ export interface SessionData {
 }
 
 /**
- * Identifies what a round was computed for: the path, the stated likes and the
- * filters. Changing any of them makes the current round stale, so it is recomputed.
+ * Identifies what a round was computed for: the path, the stated likes, the
+ * filters and the "Not for me" titles. Changing any of them makes the current
+ * round stale, so it is recomputed.
  */
-export function roundSig(path: TitleKey[], intent = "", filters: Filters = DEFAULT_FILTERS): string {
+export function roundSig(
+  path: TitleKey[],
+  intent = "",
+  filters: Filters = DEFAULT_FILTERS,
+  disliked: TitleKey[] = [],
+): string {
   const i = normalizeIntent(intent).toLowerCase();
   const f = filterSig(filters);
-  return path.join(",") + (i ? `|${i}` : "") + (f ? `|f=${f}` : "");
+  const x = [...new Set(disliked)].sort().join(",");
+  return path.join(",") + (i ? `|${i}` : "") + (f ? `|f=${f}` : "") + (x ? `|x=${x}` : "");
 }
 
 /** Collapse whitespace; the same text everywhere (store, request, signature). */

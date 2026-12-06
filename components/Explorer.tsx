@@ -1,11 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_FILTERS, activeFilterCount, describeFilters } from "@/lib/filters";
 import { confidenceTrend, excludedKeys, negativeSignals, roundSig } from "@/lib/session";
 import { useSession } from "@/lib/store";
-import type { RoundResult } from "@/lib/types";
+import type { RoundResult, TitleKey } from "@/lib/types";
 import { Breadcrumb } from "./Breadcrumb";
 import { FilterMenu } from "./FilterMenu";
 import { GraphSkeleton } from "./GraphSkeleton";
@@ -22,6 +22,7 @@ export function Explorer() {
   const selectedKey = useSession((s) => s.selectedKey);
   const intent = useSession((s) => s.intent);
   const filters = useSession((s) => s.filters);
+  const disliked = useSession((s) => s.disliked);
   const { setRound, select, goDeeper, jumpTo, choose, reset } = useSession.getState();
 
   const index = path.length - 1;
@@ -29,6 +30,7 @@ export function Explorer() {
     path.map((p) => p.key),
     intent,
     filters,
+    disliked.map((d) => d.key),
   );
   const round: RoundResult | null = rounds[index]?.pathSig === sig ? rounds[index] : null;
   // While the round loads, keep something on screen: this step's stale round (likes or
@@ -39,6 +41,14 @@ export function Explorer() {
 
   const [error, setError] = useState<{ sig: string; message: string; offline?: boolean } | null>(null);
   const [retry, setRetry] = useState(0);
+  const [undo, setUndo] = useState<{ key: TitleKey; title: string; at: number } | null>(null);
+
+  // The "Removed … · Undo" toast disappears after a few seconds.
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo((u) => (u?.at === undo.at ? null : u)), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
   const failed = error?.sig === sig ? error.message : null;
 
   // Fetch the round for the current path whenever it is missing.
@@ -55,6 +65,7 @@ export function Explorer() {
         negatives: negativeSignals(state),
         intent: state.intent,
         filters: state.filters,
+        disliked: state.disliked.map((d) => d.key),
       }),
       signal: ctrl.signal,
     })
@@ -75,7 +86,17 @@ export function Explorer() {
     return () => ctrl.abort();
   }, [sig, round, index, retry, setRound]);
 
-  const shown = round ?? stale ?? previous;
+  // Hide "Not for me" titles immediately, even while the re-scored round loads.
+  const hidden = new Set(disliked.map((d) => d.key));
+  const rawShown = round ?? stale ?? previous;
+  const shown = useMemo(
+    () =>
+      rawShown && rawShown.candidates.some((c) => hidden.has(c.key))
+        ? { ...rawShown, candidates: rawShown.candidates.filter((c) => !hidden.has(c.key)) }
+        : rawShown,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rawShown, disliked],
+  );
 
   // Mean top-match score per round along the current path, for the sparkline.
   const trend = confidenceTrend({ path, rounds });
@@ -195,6 +216,26 @@ export function Explorer() {
           </div>
         )}
 
+        {undo && (
+          <div className="absolute inset-x-0 top-3 z-30 flex justify-center px-4" role="status">
+            <div className="animate-[rise_200ms_ease-out] flex items-center gap-3 rounded-full border border-border bg-surface/95 py-1.5 pr-1.5 pl-4 text-sm shadow-xl backdrop-blur">
+              <span className="text-muted">
+                Hid <span className="text-foreground">{undo.title}</span>; re-scoring
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  useSession.getState().undislike(undo.key);
+                  setUndo(null);
+                }}
+                className="rounded-full bg-surface-2 px-3 py-1 text-xs text-foreground hover:bg-border"
+              >
+                Undo
+              </button>
+            </div>
+          </div>
+        )}
+
         {round?.mode === "keywords" && (
           <div
             className="absolute bottom-4 left-4 z-10 rounded-full border border-border bg-surface/90 px-3 py-1 text-[11px] text-muted"
@@ -218,6 +259,10 @@ export function Explorer() {
             onClose={() => select(null)}
             onDeeper={() => goDeeper(selected)}
             onWatch={() => choose(selected)}
+            onDislike={() => {
+              useSession.getState().dislike(selected);
+              setUndo({ key: selected.key, title: selected.title, at: Date.now() });
+            }}
           />
         )}
       </main>

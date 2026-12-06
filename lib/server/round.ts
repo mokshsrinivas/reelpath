@@ -30,6 +30,8 @@ export interface RoundRequest {
   /** What the user said they like (may be empty). */
   intent?: string;
   filters?: Filters;
+  /** Titles marked "Not for me": never candidates, and the profile is steered away from them. */
+  disliked?: TitleKey[];
 }
 
 /** Build one round: candidates around the last title in the path, scored against the whole path. */
@@ -39,6 +41,7 @@ export async function buildRound({
   negatives,
   intent: rawIntent = "",
   filters = DEFAULT_FILTERS,
+  disliked = [],
 }: RoundRequest): Promise<RoundResult> {
   const intent = normalizeIntent(rawIntent);
   const refs = path.map(ref);
@@ -63,7 +66,7 @@ export async function buildRound({
   }));
 
   // Pool: union of the last few titles' lists, minus path, repeat-skips, junk, and filtered-out titles.
-  const blocked = new Set<TitleKey>([...path, ...exclude]);
+  const blocked = new Set<TitleKey>([...path, ...exclude, ...disliked]);
   const eligible = (t: TitleSummary) =>
     !blocked.has(t.key) && t.voteCount >= MIN_VOTE_COUNT && !!t.posterPath && passesBasic(t, filters);
   let pool = dedupe(related.slice(-POOL_SOURCE_TITLES).flatMap((r) => [...r.recommendations, ...r.similar])).filter(eligible);
@@ -95,14 +98,15 @@ export async function buildRound({
 
   const recentNegatives = negatives.filter((n) => n.round >= path.length - 1 - NEGATIVE_ROUNDS);
   const negativeKeys = [...new Set(recentNegatives.map((n) => n.key))];
-  const [details, negativeTitles] = await Promise.all([
+  const [details, negativeTitles, dislikedTitles] = await Promise.all([
     getTitles(shortlist.map((t) => ref(t.key))),
     getTitles(negativeKeys.map(ref)).catch(() => [] as Title[]),
+    getTitles(disliked.map(ref)).catch(() => [] as Title[]),
   ]);
   const candidates = details.filter((d) => passesRuntime(d, filters));
   const byKey = new Map(candidates.map((d) => [d.key, d]));
 
-  const embeddings = await tryEmbeddings(pathTitles, candidates, negativeTitles, recentNegatives, intent);
+  const embeddings = await tryEmbeddings(pathTitles, candidates, negativeTitles, recentNegatives, intent, dislikedTitles);
   const { mode, scored } = scoreRound({ path: pathTitles, candidates, window, embeddings });
   const genreOf = (k: TitleKey) => byKey.get(k)?.genres[0];
 
@@ -110,7 +114,12 @@ export async function buildRound({
   // small (±10) adjustment and a one-line reason. Any failure keeps the plain scores.
   const pre = selectRound(scored, genreOf, TOP_PER_ROUND, WILDCARDS_PER_ROUND);
   const forLlm = dedupeBy([...scored.slice(0, RERANK_POOL), ...pre.wildcards], (s) => s.key);
-  const llm = await tryRerank(pathTitles, intent, forLlm.map((s) => ({ title: byKey.get(s.key)!, score: s.score })));
+  const llm = await tryRerank(
+    pathTitles,
+    intent,
+    forLlm.map((s) => ({ title: byKey.get(s.key)!, score: s.score })),
+    dislikedTitles,
+  );
   const final: (Scored & { llm?: number; reason?: string })[] = llm ? applyAdjustments(scored, llm.items) : scored;
 
   const { top, wildcards } = selectRound(final, genreOf, TOP_PER_ROUND, WILDCARDS_PER_ROUND);
@@ -123,7 +132,7 @@ export async function buildRound({
   });
 
   return {
-    pathSig: roundSig(path, intent, filters),
+    pathSig: roundSig(path, intent, filters, disliked),
     mode,
     llm: Boolean(llm),
     ...(llm?.summary ? { summary: llm.summary } : {}),
@@ -136,10 +145,11 @@ async function tryRerank(
   path: Title[],
   intent: string,
   candidates: { title: Title; score: number }[],
+  disliked: Title[],
 ): Promise<RerankResult | null> {
   if (candidates.length === 0) return null;
   try {
-    return await rerank({ path, intent, candidates });
+    return await rerank({ path, intent, candidates, disliked });
   } catch (err) {
     console.warn(`[round] Gemini rerank unavailable, using unadjusted scores: ${err instanceof Error ? err.message : err}`);
     return null;
@@ -153,10 +163,11 @@ async function tryEmbeddings(
   negativeTitles: Title[],
   negatives: { key: TitleKey; round: number }[],
   intent: string,
+  dislikedTitles: Title[],
 ): Promise<RoundInputs["embeddings"]> {
   try {
     const [vecs, intentVec] = await Promise.all([
-      embedTitles(dedupeTitles([...pathTitles, ...candidates, ...negativeTitles])),
+      embedTitles(dedupeTitles([...pathTitles, ...candidates, ...negativeTitles, ...dislikedTitles])),
       // The stated likes are optional: if just this embedding fails, score without it.
       embedIntent(intent).catch(() => undefined),
     ]);
@@ -166,7 +177,8 @@ async function tryEmbeddings(
       const vec = vecs.get(n.key);
       return vec ? [{ vec, round: n.round }] : [];
     });
-    return { path: pathVecs as Float32Array[], candidates: vecs, negatives: negs, intent: intentVec };
+    const dislikes = dislikedTitles.flatMap((t) => (vecs.get(t.key) ? [vecs.get(t.key)!] : []));
+    return { path: pathVecs as Float32Array[], candidates: vecs, negatives: negs, intent: intentVec, dislikes };
   } catch (err) {
     console.warn(`[round] embeddings unavailable, using keyword scoring: ${err instanceof Error ? err.message : err}`);
     return undefined;

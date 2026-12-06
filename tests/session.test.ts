@@ -132,6 +132,12 @@ describe("roundSig", () => {
     expect(a).not.toBe(roundSig(["movie:1"], "fast-paced"));
   });
 
+  it("changes when titles are marked Not for me (order-independent)", () => {
+    const a = roundSig(["movie:1"], "", undefined, ["movie:9", "tv:3"]);
+    expect(a).not.toBe(roundSig(["movie:1"]));
+    expect(a).toBe(roundSig(["movie:1"], "", undefined, ["tv:3", "movie:9", "movie:9"]));
+  });
+
   it("normalizeIntent collapses whitespace", () => {
     expect(normalizeIntent("  a \n b  ")).toBe("a b");
   });

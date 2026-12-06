@@ -4,6 +4,7 @@ import {
   NEGATIVE,
   RECENCY_DECAY,
   SIMILAR_LIST_WEIGHT,
+  DISLIKE,
   calibrate,
   contentSimilarity,
   embeddingCosines,
@@ -137,6 +138,42 @@ describe("tasteProfile: stated likes (intent)", () => {
     expect(mean(likesY)).toBeCloseTo(mean(plain));
     expect(plain.get(k(1))).toBeCloseTo(plain.get(k(2))!);
     expect(likesY.get(k(1))!).toBeGreaterThan(likesY.get(k(2))!);
+  });
+});
+
+describe("tasteProfile: dislikes", () => {
+  it("pulls away from what the disliked title adds, keeping the shared theme", () => {
+    const disliked = [0.6, 0, 0.8]; // shares X with the path, adds Z
+    const p = tasteProfile([X], [], undefined, [disliked]);
+    expect(p[2]).toBeLessThan(0);
+    expect(p[1]).toBeCloseTo(0);
+    // exact: X − 0.5·(0.8·Z)
+    expect(p[2] / p[0]).toBeCloseTo(-DISLIKE.perTitle * 0.8);
+  });
+
+  it("disliking something identical to the path changes nothing", () => {
+    expect(Array.from(tasteProfile([X], [], undefined, [X]))).toEqual(Array.from(tasteProfile([X])));
+  });
+
+  it("caps the total pull across many dislikes", () => {
+    const many = Array.from({ length: 10 }, () => Z);
+    const p = tasteProfile([X], [], undefined, many);
+    expect(p[2] / p[0]).toBeCloseTo(-DISLIKE.cap);
+  });
+
+  it("drops candidates like the disliked one, without deflating the round", () => {
+    const cands = new Map<TitleKey, number[]>([
+      [k(1), [0.8, 0, 0.6]], // like the disliked title
+      [k(2), [0.8, 0.6, 0]],
+      [k(3), [0.9, 0.3, 0.3]],
+    ]);
+    const keys = [...cands.keys()].map((key) => ({ key }));
+    const plain = embeddingCosines(keys, { path: [X], candidates: cands });
+    const after = embeddingCosines(keys, { path: [X], candidates: cands, dislikes: [[0.6, 0, 0.8]] });
+    const mean = (m: Map<TitleKey, number>) => [...m.values()].reduce((s, x) => s + x, 0) / m.size;
+    expect(mean(after)).toBeCloseTo(mean(plain));
+    expect(after.get(k(1))!).toBeLessThan(plain.get(k(1))!);
+    expect(after.get(k(2))!).toBeGreaterThan(plain.get(k(2))!);
   });
 });
 

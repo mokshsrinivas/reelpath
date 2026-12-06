@@ -46,6 +46,15 @@ export const NEGATIVE = { perTitle: 0.15, perRoundCap: 0.3 } as const;
 export const INTENT_STRENGTH = 0.2;
 
 /**
+ * Explicit "Not for me": much stronger than a passive skip. Each disliked title
+ * pulls the profile away from what it has that the profile doesn't (its component
+ * orthogonal to the profile) with weight 0.5 relative to the unit profile; all
+ * dislikes together are capped at 1.0. Like the intent, the effect is re-centered
+ * (see embeddingCosines): it reorders candidates rather than deflating them all.
+ */
+export const DISLIKE = { perTitle: 0.5, cap: 1.0 } as const;
+
+/**
  * cosine → [0,1]. Gemini embeddings of any two film fingerprints sit well above 0,
  * so raw cosine is mapped linearly from FLOOR (≈ unrelated titles) to CEIL (≈ near-duplicates).
  * Measured Dec 2026 on gemini-embedding-2 @ 768-d: unrelated titles median 0.72,
@@ -137,7 +146,12 @@ export function clamp01(x: number): number {
  * Taste profile: recency-weighted sum of path embeddings minus a small,
  * recency-decayed pull away from titles that were shown and passed over.
  */
-export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = [], intentVec?: Vec): Float32Array {
+export function tasteProfile(
+  pathVecs: Vec[],
+  negatives: NegativeSignal[] = [],
+  intentVec?: Vec,
+  dislikes: Vec[] = [],
+): Float32Array {
   const n = pathVecs.length;
   if (n === 0) return new Float32Array(0);
   const dims = pathVecs[0].length;
@@ -159,7 +173,15 @@ export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = [], 
     // shared part would push the profile away from the very theme the user chose.
     for (const vec of vecs) items.push({ vec: rejectFrom(normalize(vec), pick), weight: -each });
   }
-  const base = normalize(weightedSum(items, dims));
+  let base = normalize(weightedSum(items, dims));
+
+  if (dislikes.length > 0) {
+    // "Not for me": push away from what each disliked title adds beyond the current
+    // taste. What it shares with the profile (usually the theme you're exploring) stays.
+    const each = Math.min(DISLIKE.perTitle, DISLIKE.cap / dislikes.length);
+    const pulls = dislikes.map((d) => ({ vec: rejectFrom(normalize(d), base), weight: -each }));
+    base = normalize(weightedSum([{ vec: base, weight: 1 }, ...pulls], dims));
+  }
   if (!intentVec) return base;
 
   // Stated likes tilt the profile toward what they add beyond the path (their
@@ -240,6 +262,8 @@ export interface RoundInputs {
     negatives?: NegativeSignal[];
     /** Embedding of what the user said they like, if any. */
     intent?: Vec;
+    /** Titles the user marked "Not for me". */
+    dislikes?: Vec[];
   };
 }
 
@@ -262,9 +286,10 @@ export function scoreRound({ path, candidates, window, embeddings }: RoundInputs
 }
 
 /**
- * Cosine of each candidate to the taste profile. With stated likes, the cosines
- * come from the tilted profile but are shifted so their mean matches the untilted
- * profile's: any intent text shares a generic "a film I'd watch" direction with
+ * Cosine of each candidate to the taste profile. With stated likes or dislikes, the
+ * cosines come from the steered profile but are shifted so their mean matches the
+ * unsteered profile's (dislikes rotate the profile, which would otherwise lower
+ * every score a little). For stated likes: any intent text shares a generic "a film I'd watch" direction with
  * every candidate, and that alone would lift all scores (measured: +8 confidence
  * for both "philosophical" and "explosions" on The Matrix). The intent should
  * reorder titles, not inflate them.
@@ -279,9 +304,10 @@ export function embeddingCosines(
   });
   const base = tasteProfile(embeddings.path, embeddings.negatives);
   const baseCos = withVec.map((c) => cosine(base, c.vec));
-  if (!embeddings.intent || withVec.length === 0) return new Map(withVec.map((c, i) => [c.key, baseCos[i]]));
+  const steered = !!embeddings.intent || (embeddings.dislikes?.length ?? 0) > 0;
+  if (!steered || withVec.length === 0) return new Map(withVec.map((c, i) => [c.key, baseCos[i]]));
 
-  const tilted = tasteProfile(embeddings.path, embeddings.negatives, embeddings.intent);
+  const tilted = tasteProfile(embeddings.path, embeddings.negatives, embeddings.intent, embeddings.dislikes);
   const tiltCos = withVec.map((c) => cosine(tilted, c.vec));
   const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
   const shift = mean(baseCos) - mean(tiltCos);

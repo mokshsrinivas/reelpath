@@ -184,6 +184,25 @@ header `Api-Revision: 2026-05-20`, structured output via `response_format`), and
 deprecated, so that's what's used instead of the older `generateContent`. Expect around 1.5–2 s per uncached
 round.
 
+## Not for me (dislikes)
+
+Every candidate's side panel has a **Not for me** button. The title disappears at once, is never shown again in
+the session, and the round is re-scored. An "Undo" toast appears for a few seconds, and the **Not for me (n)** chip
+under the header lists hidden titles, each restorable. "Start over" clears them.
+
+A dislike is a much stronger signal than a passive skip:
+
+- *Profile:* each disliked title pulls the profile away from **what it has that your taste doesn't** (its
+  component orthogonal to the profile), at 0.5× the unit profile, capped at 1.0 across all dislikes. What it
+  shares with your path (usually the theme you're exploring) isn't penalized. Like stated likes, the effect is
+  re-centered so it reorders the round instead of lowering every score.
+- *Rerank:* the titles are listed to Gemini as "NOT FOR ME", with an instruction to push down candidates that
+  resemble them in the ways they differ from the path.
+
+Measured on The Matrix: disliking Terminator 2 drops The Terminator from 82 to 46 (it falls to a wildcard),
+lifts Cloud Atlas 73 → 86 and eXistenZ 67 → 76, and Gemini nudges RoboCop down; round confidence 76 → 74.
+Disliking Mad Max: Fury Road barely moves the rest, because it's less like the other candidates.
+
 ## Filters
 
 Movies / TV / both, max runtime (movies only, since TV runtimes are per episode), and a release-year range, from

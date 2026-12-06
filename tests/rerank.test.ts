@@ -47,6 +47,13 @@ describe("buildRerankPrompt", () => {
     expect(p).toContain("id=movie:3 | Cand (2000, film) | Drama | score 71");
   });
 
+  it("lists Not-for-me titles only when there are some", () => {
+    const base = { path: [title("movie:1", "Seed")], intent: "", candidates: [{ title: title("movie:3", "Cand"), score: 50 }] };
+    expect(buildRerankPrompt(base)).not.toContain("NOT FOR ME");
+    const p = buildRerankPrompt({ ...base, disliked: [title("movie:9", "Nope")] });
+    expect(p).toContain("NOT FOR ME:\n- Nope (2000, film): First sentence here.");
+  });
+
   it("says so when no likes were given", () => {
     const p = buildRerankPrompt({ path: [title("movie:1", "S")], intent: "  ", candidates: [] });
     expect(p).toContain("STATED LIKES: (none given)");

@@ -17,6 +17,8 @@ const Body = z.object({
   /** What the user said they like (chips + free text). */
   intent: z.string().max(MAX_INTENT_CHARS).default(""),
   filters: FiltersSchema,
+  /** Titles marked "Not for me". */
+  disliked: z.array(key).max(200).default([]),
 });
 
 /** POST /api/round { path: ["movie:603", …], exclude, negatives, intent } → RoundResult */
