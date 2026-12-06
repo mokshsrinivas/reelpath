@@ -122,6 +122,10 @@ export default function NetworkGraph({
     fg.d3Force("center", null);
     fg.d3Force("collide", forceCollide<N>((n) => n.r + 20) as never);
     fg.d3ReheatSimulation();
+    // Nodes start on a ring near their final spots, so fit early instead of
+    // waiting for the simulation to fully cool (slow in background tabs).
+    const t = setTimeout(() => fgRef.current?.zoomToFit(400, 100), 700);
+    return () => clearTimeout(t);
   }, [data, size.w]);
 
   const paintNode = useCallback(
@@ -165,8 +169,19 @@ export default function NetworkGraph({
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.lineWidth = (selected ? 3 : isCenter ? 2.5 : 1.5) / Math.sqrt(scale);
-      ctx.strokeStyle = selected ? "#ffffff" : isCenter ? "#8b7cff" : hovered ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.18)";
-      if (node.wildcard) ctx.setLineDash([4 / scale, 3 / scale]);
+      ctx.strokeStyle = selected
+        ? "#ffffff"
+        : isCenter
+          ? "#8b7cff"
+          : node.wildcard
+            ? "rgba(79,209,197,0.9)"
+            : hovered
+              ? "rgba(255,255,255,0.7)"
+              : "rgba(255,255,255,0.18)";
+      if (node.wildcard && !selected) {
+        ctx.lineWidth = 2 / Math.sqrt(scale);
+        ctx.setLineDash([5 / Math.sqrt(scale), 3.5 / Math.sqrt(scale)]);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -216,10 +231,13 @@ export default function NetworkGraph({
       n.score === null
         ? `<div style="color:#8b7cff;font-size:11px;margin-top:2px">Current pick</div>`
         : `<div style="margin-top:4px;font-size:11px"><span style="color:${scoreColor(n.score)};font-weight:600">${n.score}</span><span style="color:#8a90a6"> / 100 match</span></div>`;
+    const wild = n.wildcard
+      ? `<div style="margin-top:4px;color:#4fd1c5;font-size:10px;letter-spacing:.08em;text-transform:uppercase">Wildcard · something a bit different</div>`
+      : "";
     const reason = n.reason ? `<div style="margin-top:4px;color:#c9cce0;font-size:11px">${escapeHtml(n.reason)}</div>` : "";
     return `<div style="background:#0f1117f2;border:1px solid #23273a;border-radius:10px;padding:8px 10px;max-width:220px;font-family:var(--font-geist-sans),system-ui;box-shadow:0 10px 30px #0008">
       <div style="font-weight:600;font-size:13px;color:#e8eaf2">${escapeHtml(n.title)}</div>
-      <div style="color:#8a90a6;font-size:11px">${meta}</div>${score}${reason}</div>`;
+      <div style="color:#8a90a6;font-size:11px">${meta}</div>${score}${wild}${reason}</div>`;
   }, []);
 
   return (
@@ -241,14 +259,15 @@ export default function NetworkGraph({
           linkColor={(l: L) => `rgba(139,124,255,${0.12 + ((l.score as number) / 100) * 0.3})`}
           linkWidth={(l: L) => 0.6 + ((l.score as number) / 100) * 1.6}
           autoPauseRedraw={false}
-          cooldownTicks={150}
+          cooldownTicks={120}
+          cooldownTime={1800}
           d3VelocityDecay={0.35}
           minZoom={0.4}
           maxZoom={4}
           onEngineStop={() => {
             if (fittedRef.current !== round.pathSig) {
               fittedRef.current = round.pathSig;
-              fgRef.current?.zoomToFit(500, 80);
+              fgRef.current?.zoomToFit(500, 100);
             }
           }}
           onNodeHover={(n: N | null) => {

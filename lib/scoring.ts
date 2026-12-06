@@ -1,52 +1,73 @@
 /**
  * Pure scoring logic. No I/O, so it is fully unit-testable.
  *
- * Phase 2 score (content features + TMDB co-occurrence only):
+ *   profile    = normalize( Σ wᵢ·vᵢ  −  Σ negatives )      (path embeddings, recency-weighted)
+ *   similarity = map cosine(profile, candidate) into [0,1] with a fixed floor/ceiling
+ *   tmdb       = recency-weighted, rank-aware agreement of recent picks' TMDB lists
+ *   quality    = vote average (5→0 … 8.5→1) × confidence from log(vote count)
+ *   raw        = 0.65·similarity + 0.20·tmdb + 0.15·quality                 ∈ [0, 1]
+ *   score      = fixed logistic calibration of raw                           ∈ [0, 100]
  *
- *   content = recency-weighted mean over path titles p of
- *             0.35 * J(genres_c, genres_p) + 0.65 * √J(keywords_c, keywords_p)
+ * Without embeddings (no Gemini key, or the API fails) `similarity` falls back to
+ * genre/keyword Jaccard overlap with the path, and the negative signal is skipped.
  *
- *   tmdb    = recency-weighted mean over the recent path window of how strongly
- *             p's TMDB lists include c: 1.0 at the top of /recommendations, fading
- *             to 0.5 at the bottom; /similar counts 0.6× (it is genre-matched and noisy).
- *
- *   raw     = 0.7 * content + 0.3 * tmdb                                 ∈ [0, 1]
- *   score   = calibrate(raw)                                             ∈ [0, 100]
- *
- * Why √ on keyword Jaccard: TMDB keyword sets are large and specific, so raw
- * Jaccard rarely exceeds ~0.15 even for sequels; √ spreads that range out so
- * keywords aren't drowned by the 2–3 genre labels.
- *
- * Why rank-aware tmdb: with a plain "fraction of path titles that list c", every
- * candidate at depth 1 scores 1.0 (they all came from the seed), which is noise.
- *
- * Honesty: every term is a normalized weighted mean, so path length alone cannot
- * raise a score. There is deliberately no depth bonus. Scores rise only when
- * candidates agree with more of your picks.
+ * Honesty: every term is a normalized weighted mean or a fixed mapping, so path
+ * length alone cannot raise a score, and there is deliberately no depth bonus.
+ * Scores rise only when the profile gets more specific (consistent picks pull the
+ * profile toward one region, so on-theme candidates sit closer to it).
  */
 
 import type { TitleKey } from "./types";
+import { cosine, normalize, weightedSum, type Vec } from "./vectors";
+
+/* ---------- Constants ---------- */
 
 /** Each earlier pick counts 0.75× the one after it; the latest pick weighs 1. */
 export const RECENCY_DECAY = 0.75;
 
-export const CONTENT_WEIGHTS = { genres: 0.35, keywords: 0.65 } as const;
-export const PHASE2_WEIGHTS = { content: 0.7, tmdb: 0.3 } as const;
-/** /similar is TMDB's genre/keyword matcher; trust it less than /recommendations. */
-export const SIMILAR_LIST_WEIGHT = 0.6;
+export const WEIGHTS = { similarity: 0.65, tmdb: 0.2, quality: 0.15 } as const;
 
 /**
- * Logistic calibration raw → 0..100 with fixed constants (not fitted per round),
- * so a given raw value always maps to the same score. Tuned on real TMDB rounds;
- * see README "How the scoring works".
+ * Negative signal: each title shown but not picked in a round pulls the profile
+ * away by 0.15 × (that round's pick weight). Capped per round at 0.3 × pick weight:
+ * with 9 skips a round, uncapped skips (1.35) would outweigh the pick itself and,
+ * since skipped titles share the pick's neighbourhood, push the profile out of it.
  */
-export const CALIBRATION = { midpoint: 0.42, steepness: 10 } as const;
+export const NEGATIVE = { perTitle: 0.15, perRoundCap: 0.3 } as const;
 
-/** Minimal feature view of a title for content similarity. */
+/**
+ * cosine → [0,1]. Gemini embeddings of any two film fingerprints sit well above 0,
+ * so raw cosine is mapped linearly from FLOOR (≈ unrelated titles) to CEIL (≈ near-duplicates).
+ * PROVISIONAL: re-tune against real Gemini rounds (see README).
+ */
+export const COSINE_RANGE = { floor: 0.55, ceil: 0.9 } as const;
+
+/** Fixed logistic calibrations raw → 0..100 (never fitted per round). */
+export const CALIBRATION = {
+  embeddings: { midpoint: 0.5, steepness: 10 },
+  keywords: { midpoint: 0.45, steepness: 10 },
+} as const;
+
+export type ScoreMode = keyof typeof CALIBRATION;
+
+/** /similar is TMDB's genre/keyword matcher; trust it less than /recommendations. */
+export const SIMILAR_LIST_WEIGHT = 0.6;
+export const CONTENT_WEIGHTS = { genres: 0.35, keywords: 0.65 } as const;
+
+/** Wildcards must be at least this good (quality prior) and not unrelated. */
+export const WILDCARD = { minQuality: 0.45, minSimilarity: 0.2 } as const;
+
+/* ---------- Types ---------- */
+
 export interface FeatureTitle {
   key: TitleKey;
   genres: string[];
   keywords: string[];
+}
+
+export interface CandidateInput extends FeatureTitle {
+  voteAverage: number;
+  voteCount: number;
 }
 
 /** One path title's TMDB lists, best first. */
@@ -55,9 +76,16 @@ export interface RelatedLists {
   similar: TitleKey[];
 }
 
+/** A title skipped in round `round` (i.e. while path[round] was the center). */
+export interface NegativeSignal {
+  vec: Vec;
+  round: number;
+}
+
 export interface ScoreComponents {
-  content: number;
+  similarity: number;
   tmdb: number;
+  quality: number;
 }
 
 export interface Scored {
@@ -82,6 +110,47 @@ export function recencyMean(values: number[]): number {
   return values.reduce((s, v, i) => s + w[i] * v, 0) / total;
 }
 
+export function clamp01(x: number): number {
+  return Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0;
+}
+
+/**
+ * Taste profile: recency-weighted sum of path embeddings minus a small,
+ * recency-decayed pull away from titles that were shown and passed over.
+ */
+export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = []): Float32Array {
+  const n = pathVecs.length;
+  if (n === 0) return new Float32Array(0);
+  const dims = pathVecs[0].length;
+  const w = recencyWeights(n);
+  const items = pathVecs.map((vec, i) => ({ vec, weight: w[i] }));
+
+  const byRound = new Map<number, Vec[]>();
+  for (const neg of negatives) {
+    // A skip in round r happened alongside the pick path[r+1]; it inherits that pick's weight.
+    if (neg.round < 0 || neg.round + 1 >= n) continue;
+    byRound.set(neg.round, [...(byRound.get(neg.round) ?? []), neg.vec]);
+  }
+  for (const [round, vecs] of byRound) {
+    const pickWeight = w[round + 1];
+    const each = Math.min(NEGATIVE.perTitle, NEGATIVE.perRoundCap / vecs.length) * pickWeight;
+    for (const vec of vecs) items.push({ vec, weight: -each });
+  }
+  return normalize(weightedSum(items, dims));
+}
+
+export function similarityFromCosine(cos: number): number {
+  const { floor, ceil } = COSINE_RANGE;
+  return clamp01((cos - floor) / (ceil - floor));
+}
+
+/** Vote average 5 → 0, 8.5 → 1, scaled by confidence (log10 votes, full at 10k). */
+export function qualityPrior(voteAverage: number, voteCount: number): number {
+  const rating = clamp01((voteAverage - 5) / 3.5);
+  const confidence = clamp01(Math.log10(Math.max(0, voteCount) + 1) / 4);
+  return rating * confidence;
+}
+
 function norm(s: string): string {
   return s.trim().toLowerCase();
 }
@@ -95,16 +164,15 @@ export function jaccard(a: Iterable<string>, b: Iterable<string>): number {
   return inter / (A.size + B.size - inter);
 }
 
-export function pairSimilarity(a: FeatureTitle, b: FeatureTitle): number {
-  return (
-    CONTENT_WEIGHTS.genres * jaccard(a.genres, b.genres) +
-    CONTENT_WEIGHTS.keywords * Math.sqrt(jaccard(a.keywords, b.keywords))
-  );
-}
-
-/** Recency-weighted mean similarity of a candidate to every title in the path. */
+/** Fallback similarity: genre + √keyword Jaccard, recency-weighted over the path. */
 export function contentSimilarity(candidate: FeatureTitle, path: FeatureTitle[]): number {
-  return recencyMean(path.map((p) => pairSimilarity(candidate, p)));
+  return recencyMean(
+    path.map(
+      (p) =>
+        CONTENT_WEIGHTS.genres * jaccard(candidate.genres, p.genres) +
+        CONTENT_WEIGHTS.keywords * Math.sqrt(jaccard(candidate.keywords, p.keywords)),
+    ),
+  );
 }
 
 /** 1.0 at the top of a list, fading linearly to 0.5 at the bottom; 0 if absent. */
@@ -114,12 +182,8 @@ export function rankStrength(key: TitleKey, list: TitleKey[]): number {
   return 1 - 0.5 * (list.length > 1 ? i / (list.length - 1) : 0);
 }
 
-/** How strongly one path title's TMDB lists vouch for the candidate, in [0, 1]. */
 export function listStrength(key: TitleKey, lists: RelatedLists): number {
-  return Math.max(
-    rankStrength(key, lists.recommendations),
-    SIMILAR_LIST_WEIGHT * rankStrength(key, lists.similar),
-  );
+  return Math.max(rankStrength(key, lists.recommendations), SIMILAR_LIST_WEIGHT * rankStrength(key, lists.similar));
 }
 
 /** Recency-weighted agreement of the recent path's TMDB lists, in [0, 1]. */
@@ -127,29 +191,88 @@ export function tmdbSignal(key: TitleKey, window: RelatedLists[]): number {
   return recencyMean(window.map((l) => listStrength(key, l)));
 }
 
-export function calibrate(raw: number): number {
-  const { midpoint, steepness } = CALIBRATION;
+export function calibrate(raw: number, mode: ScoreMode = "embeddings"): number {
+  const { midpoint, steepness } = CALIBRATION[mode];
   const s = 100 / (1 + Math.exp(-steepness * (raw - midpoint)));
   return Math.round(Math.min(100, Math.max(0, s)));
 }
 
-function clamp01(x: number): number {
-  return Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0;
-}
-
 /* ---------- Scoring ---------- */
 
-/**
- * Score candidates against the path.
- * @param window TMDB lists for the most recent path titles (oldest first)
- */
-export function scoreCandidates(path: FeatureTitle[], candidates: FeatureTitle[], window: RelatedLists[]): Scored[] {
-  return candidates
+export interface RoundInputs {
+  path: FeatureTitle[];
+  candidates: CandidateInput[];
+  /** TMDB lists for the most recent path titles (oldest first). */
+  window: RelatedLists[];
+  /** Embedding mode: one vector per path title, and per candidate (by key). */
+  embeddings?: {
+    path: Vec[];
+    candidates: Map<TitleKey, Vec>;
+    negatives?: NegativeSignal[];
+  };
+}
+
+export function scoreRound({ path, candidates, window, embeddings }: RoundInputs): { mode: ScoreMode; scored: Scored[] } {
+  const mode: ScoreMode = embeddings ? "embeddings" : "keywords";
+  const profile = embeddings ? tasteProfile(embeddings.path, embeddings.negatives) : null;
+
+  const scored = candidates
     .map((c) => {
-      const content = clamp01(contentSimilarity(c, path));
+      const vec = embeddings?.candidates.get(c.key);
+      const similarity =
+        profile && vec ? similarityFromCosine(cosine(profile, vec)) : clamp01(contentSimilarity(c, path));
       const tmdb = clamp01(tmdbSignal(c.key, window));
-      const raw = clamp01(PHASE2_WEIGHTS.content * content + PHASE2_WEIGHTS.tmdb * tmdb);
-      return { key: c.key, raw, score: calibrate(raw), components: { content, tmdb } };
+      const quality = qualityPrior(c.voteAverage, c.voteCount);
+      const raw = clamp01(WEIGHTS.similarity * similarity + WEIGHTS.tmdb * tmdb + WEIGHTS.quality * quality);
+      return { key: c.key, raw, score: calibrate(raw, mode), components: { similarity, tmdb, quality } };
     })
     .sort((a, b) => b.raw - a.raw || a.key.localeCompare(b.key));
+
+  return { mode, scored };
+}
+
+/**
+ * Pick the round's nodes: the top `nTop` by score, plus `nWild` exploration
+ * wildcards from the rest: decent quality, not unrelated, and preferring a
+ * primary genre the top picks don't already cover.
+ */
+export function selectRound<T extends Scored>(
+  scored: T[],
+  primaryGenre: (key: TitleKey) => string | undefined,
+  nTop = 8,
+  nWild = 2,
+): { top: T[]; wildcards: T[] } {
+  const top = scored.slice(0, nTop);
+  const rest = scored.slice(nTop);
+  if (nWild <= 0 || rest.length === 0) return { top, wildcards: [] };
+
+  const covered = new Set(top.map((s) => primaryGenre(s.key)));
+  const eligible = rest.filter(
+    (s) => s.components.quality >= WILDCARD.minQuality && s.components.similarity >= WILDCARD.minSimilarity,
+  );
+  const ranked = eligible
+    .map((s) => ({ s, novel: covered.has(primaryGenre(s.key)) ? 0 : 1 }))
+    .sort((a, b) => b.novel - a.novel || b.s.components.quality - a.s.components.quality || b.s.raw - a.s.raw);
+
+  const wildcards: T[] = [];
+  const usedGenres = new Set<string | undefined>();
+  // First pass: distinct primary genres; second pass: fill any remaining slots.
+  for (const { s } of ranked) {
+    if (wildcards.length >= nWild) break;
+    const g = primaryGenre(s.key);
+    if (!usedGenres.has(g)) {
+      wildcards.push(s);
+      usedGenres.add(g);
+    }
+  }
+  for (const { s } of ranked) {
+    if (wildcards.length >= nWild) break;
+    if (!wildcards.includes(s)) wildcards.push(s);
+  }
+  // Too few eligible: fall back to the next-best by score.
+  for (const s of rest) {
+    if (wildcards.length >= nWild) break;
+    if (!wildcards.includes(s)) wildcards.push(s);
+  }
+  return { top, wildcards };
 }

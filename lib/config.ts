@@ -22,8 +22,17 @@ export const POOL_SOURCE_TITLES = 3;
 export const SIGNAL_WINDOW = 8;
 /** Pool is pre-ranked cheaply, then only the top N get full details fetched and scored. */
 export const MAX_SCORED_CANDIDATES = 40;
-/** Nodes shown around the center each round. */
-export const NODES_PER_ROUND = 10;
+/** Nodes shown around the center each round: top matches + exploration wildcards. */
+export const TOP_PER_ROUND = 8;
+export const WILDCARDS_PER_ROUND = 2;
+/** Negative signal uses skips from at most this many recent completed rounds. */
+export const NEGATIVE_ROUNDS = 4;
+
+/** Gemini embeddings (override the model with GEMINI_EMBED_MODEL). */
+export const EMBEDDING = {
+  model: "gemini-embedding-2",
+  dimensions: 768,
+} as const;
 
 /** Autocomplete */
 export const SEARCH_MIN_CHARS = 2;

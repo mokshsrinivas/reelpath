@@ -43,6 +43,9 @@ export const useSession = create<SessionStore>()(
     }),
     {
       name: "reelpath-session",
+      // Bump when RoundResult's shape changes; older saved sessions are discarded.
+      version: 3,
+      migrate: () => ({ ...emptySession(), chosen: null }) as unknown as SessionStore,
       storage: createJSONStorage(() => sessionStorage),
       partialize: (s) => ({ path: s.path, rounds: s.rounds, chosen: s.chosen }),
       // Rehydrated manually after mount to avoid a server/client mismatch.

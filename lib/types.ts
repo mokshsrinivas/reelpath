@@ -57,7 +57,7 @@ export interface Title extends TitleSummary {
 /** A candidate in a round, with its confidence score. */
 export interface ScoredTitle extends Title {
   score: number;
-  components: { content: number; tmdb: number };
+  components: { similarity: number; tmdb: number; quality: number };
   wildcard?: boolean;
   reason?: string;
 }
@@ -65,7 +65,10 @@ export interface ScoredTitle extends Title {
 export interface RoundResult {
   /** Path signature this round was computed for (keys joined by ","). */
   pathSig: string;
+  /** "embeddings" normally; "keywords" when Gemini is unavailable. */
+  mode: "embeddings" | "keywords";
   center: Title;
+  /** Top matches first (best → worst), then wildcards. */
   candidates: ScoredTitle[];
 }
 

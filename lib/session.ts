@@ -56,6 +56,22 @@ export function excludedKeys(s: SessionData, times = 2): TitleKey[] {
   return [...skipCounts(s)].filter(([, n]) => n >= times).map(([k]) => k);
 }
 
+/**
+ * Negative signal for the taste profile: titles shown but not picked in the most
+ * recent `maxRounds` completed rounds, tagged with the round they were skipped in.
+ */
+export function negativeSignals(s: SessionData, maxRounds = 4): { key: TitleKey; round: number }[] {
+  const out: { key: TitleKey; round: number }[] = [];
+  const lastCompleted = s.path.length - 2;
+  for (let i = Math.max(0, lastCompleted - maxRounds + 1); i <= lastCompleted; i++) {
+    const round = s.rounds[i];
+    if (!round) continue;
+    const picked = s.path[i + 1].key;
+    for (const c of round.candidates) if (c.key !== picked) out.push({ key: c.key, round: i });
+  }
+  return out;
+}
+
 /** Top candidate score per round, in path order (for the sparkline). */
 export function topScores(s: SessionData): number[] {
   return s.path.map((_, i) => s.rounds[i]?.candidates[0]?.score).filter((x): x is number => x != null);

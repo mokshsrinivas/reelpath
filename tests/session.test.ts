@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excludedKeys, pushTitle, skipCounts, startSession, topScores, truncateTo, type SessionData } from "@/lib/session";
+import { excludedKeys, negativeSignals, pushTitle, skipCounts, startSession, topScores, truncateTo, type SessionData } from "@/lib/session";
 import type { RoundResult, ScoredTitle, Title, TitleKey, TitleSummary } from "@/lib/types";
 
 const summary = (key: string): TitleSummary => ({
@@ -17,6 +17,7 @@ const summary = (key: string): TitleSummary => ({
 
 const round = (center: string, shown: string[], top = 50): RoundResult => ({
   pathSig: center,
+  mode: "embeddings",
   center: summary(center) as Title,
   candidates: shown.map((k, i) => ({ ...summary(k), score: top - i }) as ScoredTitle),
 });
@@ -71,6 +72,25 @@ describe("truncateTo (breadcrumb jump-back)", () => {
     const s = truncateTo(sample(), 0);
     expect(s.path).toHaveLength(1);
     expect(s.rounds).toEqual({});
+  });
+});
+
+describe("negativeSignals", () => {
+  it("lists skipped titles from completed rounds, tagged by round", () => {
+    expect(negativeSignals(sample())).toEqual([
+      { key: "movie:8", round: 0 },
+      { key: "movie:9", round: 0 },
+      { key: "movie:8", round: 1 },
+    ]);
+  });
+  it("only looks back maxRounds rounds", () => {
+    expect(negativeSignals(sample(), 1)).toEqual([{ key: "movie:8", round: 1 }]);
+  });
+  it("forgets skips from rounds dropped by a jump-back", () => {
+    expect(negativeSignals(truncateTo(sample(), 1))).toEqual([
+      { key: "movie:8", round: 0 },
+      { key: "movie:9", round: 0 },
+    ]);
   });
 });
 

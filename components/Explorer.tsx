@@ -2,11 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { excludedKeys } from "@/lib/session";
+import { excludedKeys, negativeSignals } from "@/lib/session";
 import { useSession } from "@/lib/store";
 import type { RoundResult } from "@/lib/types";
 import { Breadcrumb } from "./Breadcrumb";
 import { SidePanel } from "./SidePanel";
+import { Sparkline } from "./Sparkline";
 
 // The graph library touches `window` on import, so render it client-only.
 const NetworkGraph = dynamic(() => import("./NetworkGraph"), { ssr: false });
@@ -34,7 +35,11 @@ export function Explorer() {
     fetch("/api/round", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path: state.path.map((p) => p.key), exclude: excludedKeys(state) }),
+      body: JSON.stringify({
+        path: state.path.map((p) => p.key),
+        exclude: excludedKeys(state),
+        negatives: negativeSignals(state),
+      }),
       signal: ctrl.signal,
     })
       .then(async (res) => {
@@ -49,6 +54,13 @@ export function Explorer() {
   }, [sig, round, index, retry, setRound]);
 
   const shown = round ?? previous;
+
+  // Top (non-wildcard) match per round along the current path, for the sparkline.
+  const trend = path.flatMap((p, i) => {
+    const r = rounds[i];
+    const top = r?.candidates.find((c) => !c.wildcard);
+    return top ? [{ label: p.title, score: top.score }] : [];
+  });
   const selected =
     shown && selectedKey
       ? selectedKey === shown.center.key
@@ -64,6 +76,7 @@ export function Explorer() {
         </button>
         <span className="h-5 w-px shrink-0 bg-border" />
         <Breadcrumb path={path} onJump={jumpTo} />
+        <Sparkline values={trend.map((t) => t.score)} labels={trend.map((t) => t.label)} />
         <button
           type="button"
           onClick={reset}
@@ -117,9 +130,18 @@ export function Explorer() {
           </div>
         )}
 
+        {round?.mode === "keywords" && (
+          <div
+            className="absolute bottom-4 left-4 z-10 rounded-full border border-border bg-surface/90 px-3 py-1 text-[11px] text-muted"
+            title="Gemini embeddings are unavailable, so similarity uses genre and keyword overlap."
+          >
+            Keyword mode: embeddings unavailable
+          </div>
+        )}
+
         {round && !selected && round.candidates.length > 0 && (
-          <p className="pointer-events-none absolute inset-x-0 top-3 text-center text-xs text-muted/80">
-            Click a title to see details. Bigger and closer means a better match.
+          <p className="pointer-events-none absolute right-4 bottom-4 hidden max-w-[16rem] text-right text-[11px] leading-snug text-muted/80 md:block">
+            Click a title for details. Bigger and closer = better match; dashed teal = wildcard.
           </p>
         )}
 

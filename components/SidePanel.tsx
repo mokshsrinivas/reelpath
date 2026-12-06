@@ -44,6 +44,11 @@ export function SidePanel({
           <div className="flex items-center gap-2 text-xs text-muted">
             <MediaBadge type={title.mediaType} />
             {title.year && <span>{title.year}</span>}
+            {scored?.wildcard && (
+              <span className="rounded-full border border-dashed border-accent-2/70 px-1.5 py-px text-[10px] font-semibold tracking-wider text-accent-2 uppercase">
+                Wildcard
+              </span>
+            )}
           </div>
           <h2 className="mt-1 text-xl leading-tight font-semibold tracking-tight">{title.title}</h2>
           {scored ? (
@@ -55,8 +60,9 @@ export function SidePanel({
                 <span className="text-xs text-muted">/ 100 match</span>
               </div>
               <div className="mt-1 space-y-1 text-[11px] text-muted">
-                <Bar label="Content overlap" value={scored.components.content} />
+                <Bar label="Taste match" value={scored.components.similarity} />
                 <Bar label="TMDB agreement" value={scored.components.tmdb} />
+                <Bar label="Quality" value={scored.components.quality} />
               </div>
             </div>
           ) : (

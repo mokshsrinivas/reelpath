@@ -109,3 +109,25 @@ describe("normalizeDetails", () => {
     expect(t.providers).toBeNull();
   });
 });
+
+describe("fingerprint", () => {
+  it("follows the documented format", async () => {
+    const { fingerprint } = await import("@/lib/fingerprint");
+    const t = normalizeDetails(
+      {
+        id: 1,
+        title: "Heat",
+        release_date: "1995-12-15",
+        overview: "A crew of thieves.",
+        genres: [{ id: 1, name: "Crime" }],
+        keywords: { keywords: [{ name: "heist" }] },
+        credits: { cast: [{ name: "Al Pacino", order: 0 }], crew: [{ name: "Michael Mann", job: "Director" }] },
+      },
+      "movie",
+      "US",
+    );
+    expect(fingerprint(t)).toBe(
+      "Heat (1995, Movie). Genres: Crime. Keywords: heist. Director: Michael Mann. Cast: Al Pacino. Overview: A crew of thieves.",
+    );
+  });
+});
