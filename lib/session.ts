@@ -2,6 +2,7 @@
  * Pure session helpers: the path, the rounds shown along it, and what was skipped.
  * The Zustand store (lib/store.ts) is a thin wrapper around these.
  */
+import { DEFAULT_FILTERS, filterSig, type Filters } from "./filters";
 import type { RoundResult, TitleKey, TitleSummary } from "./types";
 
 export interface SessionData {
@@ -12,12 +13,13 @@ export interface SessionData {
 }
 
 /**
- * Identifies what a round was computed for: the path plus the stated likes.
- * Changing either one makes the current round stale, so it is recomputed.
+ * Identifies what a round was computed for: the path, the stated likes and the
+ * filters. Changing any of them makes the current round stale, so it is recomputed.
  */
-export function roundSig(path: TitleKey[], intent = ""): string {
+export function roundSig(path: TitleKey[], intent = "", filters: Filters = DEFAULT_FILTERS): string {
   const i = normalizeIntent(intent).toLowerCase();
-  return path.join(",") + (i ? `|${i}` : "");
+  const f = filterSig(filters);
+  return path.join(",") + (i ? `|${i}` : "") + (f ? `|f=${f}` : "");
 }
 
 /** Collapse whitespace; the same text everywhere (store, request, signature). */

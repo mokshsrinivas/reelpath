@@ -5,7 +5,8 @@ sharpens a taste profile built from your **whole path**, so recommendations (and
 get more specific the deeper you go. Stop when you find something, and get a "Watch this" card with where
 it's streaming.
 
-> Status: **Phase 4**: "what do you love about it?" step, Gemini rerank with one-line reasons and a taste summary.
+> Status: **Phase 5 (complete)**: filters, a "why it fits" Watch-this screen, recenter animation, loading
+> skeletons, error states and a mobile layout, on top of the embedding taste profile and Gemini rerank.
 
 ## Setup
 
@@ -41,7 +42,9 @@ Keys are only read in `lib/server/*` (guarded by `server-only`). The browser tal
 app/
   api/search/route.ts        GET /api/search?q=…      → movie + TV autocomplete
   api/title/[key]/route.ts   GET /api/title/movie:603 → full normalized Title
-  api/round/route.ts         POST /api/round {path, exclude, negatives, intent} → center + 10 scored candidates
+  api/round/route.ts         POST /api/round {path, exclude, negatives, intent, filters} → center + 10 scored candidates
+  api/why/route.ts           POST /api/why {path, chosen, intent} → "why it fits" for the Watch-this screen
+  error.tsx                  last-resort error boundary (retry / start fresh)
 components/                  client UI (SearchBox, NetworkGraph, SidePanel, Breadcrumb, …)
 lib/
   types.ts                   Title / TitleSummary, composite keys "movie:603" | "tv:1396"
@@ -54,6 +57,8 @@ lib/
   server/round.ts            candidate pool + scoring orchestration
   server/embeddings.ts       Gemini embeddings, batched + cached (falls back to keyword scoring)
   rerank.ts                  pure LLM rerank: prompt, JSON schema, validation, ±10 adjustments (unit tested)
+  why.ts                     pure "why it fits" prompt + validation (unit tested)
+  filters.ts                 pure filter logic: type / max runtime / year range (unit tested)
   server/llm.ts              Gemini Interactions API call for the rerank, cached by prompt hash
   fingerprint.ts / vectors.ts  title text for embedding; vector math
   server/cache.ts            better-sqlite3 key/value cache at .cache/reelpath.sqlite (/tmp on Vercel)
@@ -119,7 +124,8 @@ with no poster. The pool is pre-ranked cheaply and the top 40 are fetched, embed
 
 **Each round** shows the top 8 by score plus 2 **wildcards** (dashed teal ring): from the remaining candidates,
 titles with decent quality (≥ 0.45) that aren't unrelated (similarity ≥ 0.2), preferring a primary genre the
-top 8 don't already cover. Wildcards show their real score, which is usually lower: that's the point.
+top 8 don't already cover. Wildcards show their real score, which is usually lower: that's the point. If too few
+qualify, the quality bar is relaxed but the similarity floor isn't, so a round may show fewer than 2.
 
 **Sparkline.** The header plots each round's *match confidence*, the mean score of its top 8 (wildcards
 excluded), on a fixed 0–100 axis, so a rising line means confidence actually rose. (The single top score is a
@@ -177,6 +183,41 @@ nothing. Any failure (no key, timeout of 12 s, bad JSON) falls back to the unadj
 header `Api-Revision: 2026-05-20`, structured output via `response_format`), and list `gemini-2.5-flash` as
 deprecated, so that's what's used instead of the older `generateContent`. Expect around 1.5–2 s per uncached
 round.
+
+## Filters
+
+Movies / TV / both, max runtime (movies only, since TV runtimes are per episode), and a release-year range, from
+the **Filters** button in the header. They're applied on the server before scoring, are part of the round's
+signature (changing them re-scores the current round), and persist across "Start over".
+
+TMDB's `/recommendations` and `/similar` never cross media types, so "TV only" from a movie path would be empty.
+When filters leave fewer than 20 candidates, the pool is topped up from TMDB **`/discover`**: one call per
+keyword (top 8) of each recent pick, ranked by how many of its keywords a title shares. Those titles get no
+TMDB-agreement credit, so they score on content fit and quality alone, usually lower. (From The Matrix, "TV only"
+surfaces Battlestar Galactica, Cyberpunk: Edgerunners, Person of Interest, Black Mirror and Westworld at around 25–33.)
+The filter menu says so.
+
+## Watch this
+
+The end screen shows the poster, a Gemini-written **"why it fits your path"** (a headline, 2–3 sentences, and up to
+three links back to specific titles in your path, validated with zod), the match score, streaming providers
+(plus rent/buy) with logos, and the path you took. If Gemini is unavailable it falls back to the rerank reason
+and taste summary. "Back to the network" undoes the choice.
+
+## UI states
+
+- **Recentering:** after "Go deeper" the picked node glides to the center and grows while everything else fades,
+  then the new round's nodes bloom outward from it (draw-time easing, so it's smooth even while the force layout
+  settles). Respects `prefers-reduced-motion`.
+- **Loading:** a skeleton network on first load, placeholder keyword chips, a "why it fits" text skeleton,
+  and "Re-scoring for your changes…" when likes or filters change (the old round stays visible, dimmed).
+- **Errors:** offline vs. server errors are told apart, with "Try again" and "Go back a step". An empty
+  filtered round offers "Clear filters". `app/error.tsx` catches render crashes (e.g. a corrupted saved session)
+  with "Start fresh". Next 16's error boundary prop is `retry` (it used to be `reset`).
+- **Mobile:** the side panel becomes a bottom sheet; the header drops the logo and the sparkline and turns
+  "Start over" into an icon.
+
+Wildcards never pad with an unrelated title: if too few candidates qualify, a round shows fewer wildcards.
 
 ## Attribution
 

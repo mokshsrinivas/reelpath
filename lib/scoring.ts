@@ -326,10 +326,11 @@ export function selectRound<T extends Scored>(
     if (wildcards.length >= nWild) break;
     if (!wildcards.includes(s)) wildcards.push(s);
   }
-  // Too few eligible: fall back to the next-best by score.
+  // Too few eligible: relax the quality bar, but never show an unrelated title
+  // (fewer wildcards beats a junk one).
   for (const s of rest) {
     if (wildcards.length >= nWild) break;
-    if (!wildcards.includes(s)) wildcards.push(s);
+    if (s.components.similarity >= WILDCARD.minSimilarity && !wildcards.includes(s)) wildcards.push(s);
   }
   return { top, wildcards };
 }

@@ -22,6 +22,8 @@ export const POOL_SOURCE_TITLES = 3;
 export const SIGNAL_WINDOW = 8;
 /** Pool is pre-ranked cheaply, then only the top N get full details fetched and scored. */
 export const MAX_SCORED_CANDIDATES = 40;
+/** If filters leave fewer candidates than this, top up from TMDB /discover by the path's keywords. */
+export const DISCOVER_MIN_POOL = 20;
 /** Nodes shown around the center each round: top matches + exploration wildcards. */
 export const TOP_PER_ROUND = 8;
 export const WILDCARDS_PER_ROUND = 2;

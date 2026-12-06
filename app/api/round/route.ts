@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_INTENT_CHARS } from "@/lib/config";
+import { FiltersSchema, cleanFilters } from "@/lib/filters";
 import { errorResponse } from "@/lib/server/http";
 import { buildRound } from "@/lib/server/round";
 import type { TitleKey } from "@/lib/types";
@@ -15,6 +16,7 @@ const Body = z.object({
     .default([]),
   /** What the user said they like (chips + free text). */
   intent: z.string().max(MAX_INTENT_CHARS).default(""),
+  filters: FiltersSchema,
 });
 
 /** POST /api/round { path: ["movie:603", …], exclude, negatives, intent } → RoundResult */
@@ -26,7 +28,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
   try {
-    return Response.json(await buildRound(body));
+    return Response.json(await buildRound({ ...body, filters: cleanFilters(body.filters) }));
   } catch (err) {
     return errorResponse(err);
   }

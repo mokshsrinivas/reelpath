@@ -262,6 +262,12 @@ describe("selectRound: wildcards", () => {
     for (const w of wildcards) expect(top).not.toContain(w);
   });
 
+  it("never pads with an unrelated title", () => {
+    const unrelated = s(9, 0.3, 0.05, 0.9);
+    const { wildcards } = selectRound([...scored.slice(0, 3), unrelated], primary, 3, 2);
+    expect(wildcards).toEqual([]);
+  });
+
   it("handles small pools", () => {
     expect(selectRound(scored.slice(0, 2), primary, 8, 2)).toEqual({ top: scored.slice(0, 2), wildcards: [] });
   });

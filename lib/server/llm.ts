@@ -9,6 +9,7 @@ import {
   type RerankInput,
   type RerankResult,
 } from "../rerank";
+import { WHY_JSON_SCHEMA, WHY_SYSTEM_INSTRUCTION, buildWhyPrompt, parseWhyResponse, type WhyInput, type WhyResult } from "../why";
 import { cached } from "./cache";
 import { env } from "./env";
 
@@ -58,12 +59,22 @@ async function generateJson(system: string, input: string, schema: object): Prom
   return JSON.parse(text);
 }
 
+/** JSON generation cached by (kind, model, system + prompt). */
+function cachedJson(kind: string, system: string, prompt: string, schema: object): Promise<unknown> {
+  const m = model();
+  const key = `llm:${kind}:${m}:${createHash("sha1").update(system + prompt).digest("hex")}`;
+  return cached(key, LLM.cacheTtlSeconds, () => generateJson(system, prompt, schema));
+}
+
+/** "Why it fits" for the Watch-this screen. Throws on any failure. */
+export async function explainChoice(input: WhyInput): Promise<WhyResult> {
+  const raw = await cachedJson("why", WHY_SYSTEM_INSTRUCTION, buildWhyPrompt(input), WHY_JSON_SCHEMA);
+  return parseWhyResponse(raw, input.path.map((t) => t.title));
+}
+
 /** Rerank + reasons + taste summary. Cached by (model, prompt). Throws on any failure. */
 export async function rerank(input: RerankInput): Promise<RerankResult> {
-  const prompt = buildRerankPrompt(input);
-  const m = model();
-  const key = `llm:rerank:${m}:${createHash("sha1").update(SYSTEM_INSTRUCTION + prompt).digest("hex")}`;
-  const raw = await cached(key, LLM.cacheTtlSeconds, () => generateJson(SYSTEM_INSTRUCTION, prompt, RERANK_JSON_SCHEMA));
+  const raw = await cachedJson("rerank", SYSTEM_INSTRUCTION, buildRerankPrompt(input), RERANK_JSON_SCHEMA);
   return parseRerankResponse(
     raw,
     input.candidates.map((c) => c.title.key),

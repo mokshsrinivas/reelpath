@@ -40,7 +40,7 @@ export function joinIntent(chips: string[], text: string): string {
 }
 
 /** Seed keywords worth offering as chips: short, readable, not already a vibe. */
-export function keywordChips(t: Title | null, max = 6): string[] {
+export function keywordChips(t: Title | null | undefined, max = 6): string[] {
   if (!t) return [];
   const vibes = new Set(VIBES.map((v) => v.toLowerCase()));
   return t.keywords
@@ -48,19 +48,23 @@ export function keywordChips(t: Title | null, max = 6): string[] {
     .slice(0, max);
 }
 
-/** Load the full title (for its keywords). Cached server-side, so this is cheap. */
-export function useTitleDetails(key: TitleKey | undefined): Title | null {
-  const [state, setState] = useState<{ key: TitleKey; title: Title } | null>(null);
+/**
+ * Load the full title (for its keywords). Cached server-side, so this is cheap.
+ * `undefined` while loading, `null` if it failed (callers just skip keyword chips).
+ */
+export function useTitleDetails(key: TitleKey | undefined): Title | null | undefined {
+  const [state, setState] = useState<{ key: TitleKey; title: Title | null } | null>(null);
   useEffect(() => {
     if (!key) return;
     const ctrl = new AbortController();
     fetch(`/api/title/${encodeURIComponent(key)}`, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((body: { title?: Title } | null) => body?.title && setState({ key, title: body.title }))
-      .catch(() => {});
+      .then((body: { title?: Title } | null) => setState({ key, title: body?.title ?? null }))
+      .catch(() => !ctrl.signal.aborted && setState({ key, title: null }));
     return () => ctrl.abort();
   }, [key]);
-  return state && state.key === key ? state.title : null;
+  if (!key) return null;
+  return state && state.key === key ? state.title : undefined;
 }
 
 /** Chips + free text. Controlled by `initial`; calls onSubmit with the joined string. */
@@ -72,6 +76,7 @@ export function IntentPicker({
   onCancel,
   cancelLabel = "Skip",
   autoFocus,
+  keywordsLoading = false,
 }: {
   initial: string;
   keywords: string[];
@@ -80,6 +85,8 @@ export function IntentPicker({
   onCancel: () => void;
   cancelLabel?: string;
   autoFocus?: boolean;
+  /** Show placeholder chips while the seed's keywords load. */
+  keywordsLoading?: boolean;
 }) {
   const options = useMemo(() => [...VIBES, ...keywords], [keywords]);
   const start = useMemo(() => splitIntent(initial, options), [initial, options]);
@@ -117,6 +124,10 @@ export function IntentPicker({
             </button>
           );
         })}
+        {keywordsLoading &&
+          [64, 88, 72, 96].map((w, i) => (
+            <span key={i} aria-hidden className="h-[34px] animate-pulse rounded-full bg-surface-2/80" style={{ width: w }} />
+          ))}
       </div>
       <input
         value={text}

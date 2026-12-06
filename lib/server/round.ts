@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  DISCOVER_MIN_POOL,
   MAX_SCORED_CANDIDATES,
   MIN_VOTE_COUNT,
   NEGATIVE_ROUNDS,
@@ -8,6 +9,7 @@ import {
   TOP_PER_ROUND,
   WILDCARDS_PER_ROUND,
 } from "../config";
+import { DEFAULT_FILTERS, passesBasic, passesRuntime, type Filters } from "../filters";
 import { RERANK_POOL, applyAdjustments, type RerankResult } from "../rerank";
 import { listStrength, scoreRound, selectRound, type NegativeSignal, type RelatedLists, type RoundInputs, type Scored } from "../scoring";
 import { normalizeIntent, roundSig } from "../session";
@@ -15,7 +17,7 @@ import type { MediaType, RoundResult, ScoredTitle, Title, TitleKey, TitleSummary
 import { parseTitleKey } from "../types";
 import { embedIntent, embedTitles } from "./embeddings";
 import { rerank } from "./llm";
-import { getRelated, getTitles } from "./tmdb";
+import { discoverByKeywords, getRelated, getTitles } from "./tmdb";
 
 type Ref = { mediaType: MediaType; id: number };
 const ref = (k: TitleKey) => parseTitleKey(k) as Ref;
@@ -27,10 +29,17 @@ export interface RoundRequest {
   negatives: { key: TitleKey; round: number }[];
   /** What the user said they like (may be empty). */
   intent?: string;
+  filters?: Filters;
 }
 
 /** Build one round: candidates around the last title in the path, scored against the whole path. */
-export async function buildRound({ path, exclude, negatives, intent: rawIntent = "" }: RoundRequest): Promise<RoundResult> {
+export async function buildRound({
+  path,
+  exclude,
+  negatives,
+  intent: rawIntent = "",
+  filters = DEFAULT_FILTERS,
+}: RoundRequest): Promise<RoundResult> {
   const intent = normalizeIntent(rawIntent);
   const refs = path.map(ref);
 
@@ -53,14 +62,31 @@ export async function buildRound({ path, exclude, negatives, intent: rawIntent =
     similar: r.similar.map((t) => t.key),
   }));
 
-  // Pool: union of the last few titles' lists, minus path, repeat-skips, and junk.
+  // Pool: union of the last few titles' lists, minus path, repeat-skips, junk, and filtered-out titles.
   const blocked = new Set<TitleKey>([...path, ...exclude]);
-  const pool = dedupe(related.slice(-POOL_SOURCE_TITLES).flatMap((r) => [...r.recommendations, ...r.similar])).filter(
-    (t) => !blocked.has(t.key) && t.voteCount >= MIN_VOTE_COUNT && t.posterPath,
-  );
+  const eligible = (t: TitleSummary) =>
+    !blocked.has(t.key) && t.voteCount >= MIN_VOTE_COUNT && !!t.posterPath && passesBasic(t, filters);
+  let pool = dedupe(related.slice(-POOL_SOURCE_TITLES).flatMap((r) => [...r.recommendations, ...r.similar])).filter(eligible);
 
-  // Cheap pre-rank (TMDB agreement, then quality) so we only fetch details for promising candidates.
-  const agreement = (t: TitleSummary) => window.reduce((s, l) => s + listStrength(t.key, l), 0);
+  // TMDB only links movies to movies and shows to shows, so "TV only" from a movie
+  // path (or a tight year range) can leave nothing. Top up from /discover using the
+  // recent picks' keywords; these get no TMDB-agreement credit, so they score on fit alone.
+  const overlap = new Map<TitleKey, number>();
+  if (pool.length < DISCOVER_MIN_POOL) {
+    const sources = pathTitles.slice(-POOL_SOURCE_TITLES);
+    const types = filters.type === "all" ? [...new Set(sources.map((t) => t.mediaType))] : [filters.type];
+    const found = (
+      await Promise.all(
+        sources.flatMap((t) => types.map((type) => discoverByKeywords(type, t.keywordIds, filters).catch(() => []))),
+      )
+    ).flat();
+    for (const f of found) overlap.set(f.title.key, (overlap.get(f.title.key) ?? 0) + f.overlap);
+    pool = dedupe([...pool, ...found.map((f) => f.title).filter(eligible)]);
+  }
+
+  // Cheap pre-rank (TMDB agreement or shared keywords, then quality) so we only fetch details for promising candidates.
+  const agreement = (t: TitleSummary) =>
+    window.reduce((s, l) => s + listStrength(t.key, l), 0) + 0.25 * (overlap.get(t.key) ?? 0);
   const shortlist = pool
     .map((t) => ({ t, a: agreement(t), p: prior(t) }))
     .sort((x, y) => y.a - x.a || y.p - x.p)
@@ -73,10 +99,11 @@ export async function buildRound({ path, exclude, negatives, intent: rawIntent =
     getTitles(shortlist.map((t) => ref(t.key))),
     getTitles(negativeKeys.map(ref)).catch(() => [] as Title[]),
   ]);
-  const byKey = new Map(details.map((d) => [d.key, d]));
+  const candidates = details.filter((d) => passesRuntime(d, filters));
+  const byKey = new Map(candidates.map((d) => [d.key, d]));
 
-  const embeddings = await tryEmbeddings(pathTitles, details, negativeTitles, recentNegatives, intent);
-  const { mode, scored } = scoreRound({ path: pathTitles, candidates: details, window, embeddings });
+  const embeddings = await tryEmbeddings(pathTitles, candidates, negativeTitles, recentNegatives, intent);
+  const { mode, scored } = scoreRound({ path: pathTitles, candidates, window, embeddings });
   const genreOf = (k: TitleKey) => byKey.get(k)?.genres[0];
 
   // Gemini rerank: the top of the list plus this round's likely wildcards get a
@@ -96,7 +123,7 @@ export async function buildRound({ path, exclude, negatives, intent: rawIntent =
   });
 
   return {
-    pathSig: roundSig(path, intent),
+    pathSig: roundSig(path, intent, filters),
     mode,
     llm: Boolean(llm),
     ...(llm?.summary ? { summary: llm.summary } : {}),

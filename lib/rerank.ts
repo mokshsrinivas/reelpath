@@ -29,16 +29,16 @@ export interface RerankResult {
 
 /* ---------- Prompt ---------- */
 
-function oneLine(t: Title, max: number): string {
+export function oneLine(t: Title, max: number): string {
   const text = t.tagline || t.overview.split(/(?<=[.!?])\s/)[0] || t.overview;
   return clip(text.replace(/\s+/g, " ").trim(), max);
 }
 
-function clip(s: string, max: number): string {
+export function clip(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max - 1).trimEnd() + "…";
 }
 
-function label(t: Title): string {
+export function label(t: Title): string {
   return `${t.title} (${[t.year, t.mediaType === "tv" ? "TV" : "film"].filter(Boolean).join(", ")})`;
 }
 

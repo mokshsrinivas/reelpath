@@ -48,7 +48,7 @@ export interface RawDetails extends RawListItem {
   original_language?: string;
   tagline?: string;
   created_by?: { name: string }[];
-  keywords?: { keywords?: { name: string }[]; results?: { name: string }[] };
+  keywords?: { keywords?: { id?: number; name: string }[]; results?: { id?: number; name: string }[] };
   credits?: {
     cast?: { name: string; order?: number }[];
     crew?: { name: string; job?: string }[];
@@ -154,6 +154,7 @@ export function normalizeDetails(raw: RawDetails, mediaType: MediaType, region: 
     ...summary,
     genres: (raw.genres ?? []).map((g) => g.name),
     keywords: keywordList.map((k) => k.name),
+    keywordIds: keywordList.flatMap((k) => (typeof k.id === "number" ? [k.id] : [])),
     runtime,
     seasonCount: mediaType === "tv" ? raw.number_of_seasons ?? null : null,
     episodeCount: mediaType === "tv" ? raw.number_of_episodes ?? null : null,

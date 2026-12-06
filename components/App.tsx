@@ -22,7 +22,12 @@ export function App() {
 
   if (!hydrated) return <div className="flex-1" />;
   if (chosen) {
-    return <WatchThis title={chosen} path={useSession.getState().path} onRestart={useSession.getState().reset} />;
+    const s = useSession.getState();
+    const path = s.path.filter((p) => p.key !== chosen.key);
+    const summary = s.rounds[s.path.length - 1]?.summary;
+    return (
+      <WatchThis title={chosen} path={path} intent={s.intent} summary={summary} onBack={s.unchoose} onRestart={s.reset} />
+    );
   }
   if (pathLength > 0 && intentPending) return <IntentStep />;
   if (pathLength > 0) return <Explorer />;

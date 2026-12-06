@@ -2,7 +2,8 @@ import "server-only";
 import pLimit from "p-limit";
 import { cached } from "./cache";
 import { env } from "./env";
-import { SEARCH_MAX_RESULTS, TMDB_CONCURRENCY, TTL, WATCH_REGION } from "../config";
+import { MIN_VOTE_COUNT, SEARCH_MAX_RESULTS, TMDB_CONCURRENCY, TTL, WATCH_REGION } from "../config";
+import type { Filters } from "../filters";
 import {
   normalizeDetails,
   normalizeSearchResults,
@@ -112,4 +113,49 @@ export async function getRelated(
   );
   // These endpoints return the same media type as the source title (media_type may be absent).
   return data.results.map((r) => normalizeSummary(r, (r.media_type as MediaType) ?? mediaType));
+}
+
+/**
+ * TMDB /discover for one keyword, most-voted first, pre-filtered by year and runtime.
+ */
+async function discoverKeyword(mediaType: MediaType, keywordId: number, filters: Filters): Promise<TitleSummary[]> {
+  const date = mediaType === "movie" ? "primary_release_date" : "first_air_date";
+  const params: Record<string, string> = {
+    with_keywords: String(keywordId),
+    sort_by: "vote_count.desc",
+    "vote_count.gte": String(MIN_VOTE_COUNT),
+    include_adult: "false",
+    language: "en-US",
+    page: "1",
+  };
+  if (filters.yearFrom != null) params[`${date}.gte`] = `${filters.yearFrom}-01-01`;
+  if (filters.yearTo != null) params[`${date}.lte`] = `${filters.yearTo}-12-31`;
+  if (mediaType === "movie" && filters.maxRuntime != null) params["with_runtime.lte"] = String(filters.maxRuntime);
+  const data = await tmdbGet<{ results: RawListItem[] }>(`/discover/${mediaType}`, params, TTL.candidates);
+  return data.results.map((r) => normalizeSummary(r, mediaType));
+}
+
+/**
+ * Titles sharing the most keywords with a source title, via one /discover call per
+ * keyword (cached). Used to reach across media types (recs/similar never do) and to
+ * top up a pool that filters have thinned out. `overlap` = how many keywords matched.
+ */
+export async function discoverByKeywords(
+  mediaType: MediaType,
+  keywordIds: number[],
+  filters: Filters,
+  maxKeywords = 8,
+): Promise<{ title: TitleSummary; overlap: number }[]> {
+  const lists = await Promise.all(
+    keywordIds.slice(0, maxKeywords).map((id) => discoverKeyword(mediaType, id, filters).catch(() => [])),
+  );
+  const byKey = new Map<string, { title: TitleSummary; overlap: number }>();
+  for (const list of lists) {
+    for (const t of list) {
+      const hit = byKey.get(t.key);
+      if (hit) hit.overlap++;
+      else byKey.set(t.key, { title: t, overlap: 1 });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => b.overlap - a.overlap || b.title.voteCount - a.title.voteCount);
 }

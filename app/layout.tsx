@@ -22,7 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex h-dvh flex-col overflow-hidden font-sans">
         {children}
-        <footer className="shrink-0 px-6 py-2 text-center text-[11px] text-muted/80">
+        <footer className="shrink-0 px-4 py-1.5 text-center text-[10px] text-muted/80 sm:py-2 sm:text-[11px]">
           This product uses the TMDB API but is not endorsed or certified by TMDB.
         </footer>
       </body>

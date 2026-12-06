@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { MAX_INTENT_CHARS } from "./config";
+import { DEFAULT_FILTERS, cleanFilters, type Filters } from "./filters";
 import { emptySession, normalizeIntent, pushTitle, startSession, truncateTo, type SessionData } from "./session";
 import type { RoundResult, Title, TitleKey, TitleSummary } from "./types";
 
@@ -15,6 +16,8 @@ interface SessionStore extends SessionData {
   intent: string;
   /** True right after picking a seed, until the "what do you like about it?" step is answered or skipped. */
   intentPending: boolean;
+  /** Round filters (type / max runtime / years). Kept across "Start over". */
+  filters: Filters;
 
   start: (seed: TitleSummary) => void;
   goDeeper: (t: TitleSummary) => void;
@@ -23,6 +26,9 @@ interface SessionStore extends SessionData {
   select: (key: TitleKey | null) => void;
   choose: (t: Title) => void;
   setIntent: (intent: string) => void;
+  setFilters: (filters: Filters) => void;
+  /** Undo "Watch this" and go back to the network. */
+  unchoose: () => void;
   reset: () => void;
 }
 
@@ -40,6 +46,7 @@ export const useSession = create<SessionStore>()(
       chosen: null,
       intent: "",
       intentPending: false,
+      filters: DEFAULT_FILTERS,
 
       start: (seed) =>
         set({ ...startSession(toSummary(seed)), selectedKey: null, chosen: null, intent: "", intentPending: true }),
@@ -49,13 +56,16 @@ export const useSession = create<SessionStore>()(
       select: (key) => set({ selectedKey: key }),
       choose: (t) => set({ chosen: t, selectedKey: null }),
       setIntent: (intent) => set({ intent: normalizeIntent(intent).slice(0, MAX_INTENT_CHARS), intentPending: false }),
+      setFilters: (filters) => set({ filters: cleanFilters(filters), selectedKey: null }),
+      unchoose: () => set({ chosen: null }),
       reset: () => set({ ...emptySession(), selectedKey: null, chosen: null, intent: "", intentPending: false }),
     }),
     {
       name: "reelpath-session",
       // Bump when RoundResult's shape changes; older saved sessions are discarded.
-      version: 4,
-      migrate: () => ({ ...emptySession(), chosen: null, intent: "", intentPending: false }) as unknown as SessionStore,
+      version: 5,
+      migrate: () =>
+        ({ ...emptySession(), chosen: null, intent: "", intentPending: false, filters: DEFAULT_FILTERS }) as unknown as SessionStore,
       storage: createJSONStorage(() => sessionStorage),
       partialize: (s) => ({
         path: s.path,
@@ -63,6 +73,7 @@ export const useSession = create<SessionStore>()(
         chosen: s.chosen,
         intent: s.intent,
         intentPending: s.intentPending,
+        filters: s.filters,
       }),
       // Rehydrated manually after mount to avoid a server/client mismatch.
       skipHydration: true,

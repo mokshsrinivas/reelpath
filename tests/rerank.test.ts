@@ -21,6 +21,7 @@ const title = (key: string, name: string, extra: Partial<Title> = {}): Title => 
   popularity: 1,
   genres: ["Drama"],
   keywords: [],
+  keywordIds: [],
   runtime: 100,
   seasonCount: null,
   episodeCount: null,

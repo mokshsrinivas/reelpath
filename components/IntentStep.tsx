@@ -37,6 +37,7 @@ export function IntentStep() {
         <IntentPicker
           initial={intent}
           keywords={keywordChips(details)}
+          keywordsLoading={details === undefined}
           submitLabel="Show me the network"
           onSubmit={setIntent}
           onCancel={() => setIntent("")}

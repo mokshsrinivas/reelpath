@@ -40,6 +40,8 @@ export interface WatchProviders {
 export interface Title extends TitleSummary {
   genres: string[];
   keywords: string[];
+  /** TMDB keyword ids (for /discover across media types). */
+  keywordIds: number[];
   /** Movie runtime, or typical episode runtime for TV (minutes). */
   runtime: number | null;
   seasonCount: number | null;
