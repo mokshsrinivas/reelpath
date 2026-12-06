@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { normalizeDetails, normalizeSearchResults } from "@/lib/tmdb-normalize";
+import { parseTitleKey } from "@/lib/types";
+
+describe("parseTitleKey", () => {
+  it("parses movie and tv keys", () => {
+    expect(parseTitleKey("movie:603")).toEqual({ mediaType: "movie", id: 603 });
+    expect(parseTitleKey("tv:1396")).toEqual({ mediaType: "tv", id: 1396 });
+  });
+  it("rejects anything else", () => {
+    for (const bad of ["person:1", "movie:", "movie:abc", "603", "movie:1:2"]) {
+      expect(parseTitleKey(bad)).toBeNull();
+    }
+  });
+});
+
+describe("normalizeSearchResults", () => {
+  it("keeps only movies and tv, with composite keys", () => {
+    const out = normalizeSearchResults([
+      { id: 1, media_type: "movie", title: "A", release_date: "1999-03-31" },
+      { id: 1, media_type: "tv", name: "B", first_air_date: "2008-01-20" },
+      { id: 2, media_type: "person", name: "Someone" },
+    ]);
+    expect(out.map((t) => t.key)).toEqual(["movie:1", "tv:1"]);
+    expect(out[0]).toMatchObject({ title: "A", year: 1999 });
+    expect(out[1]).toMatchObject({ title: "B", year: 2008 });
+  });
+  it("handles missing dates", () => {
+    const [t] = normalizeSearchResults([{ id: 5, media_type: "movie", title: "X", release_date: "" }]);
+    expect(t.year).toBeNull();
+  });
+});
+
+describe("normalizeDetails", () => {
+  it("movie: director, top-5 cast by billing order, keywords, US providers", () => {
+    const t = normalizeDetails(
+      {
+        id: 603,
+        title: "The Matrix",
+        release_date: "1999-03-31",
+        runtime: 136,
+        genres: [{ id: 1, name: "Action" }],
+        keywords: { keywords: [{ name: "simulation" }] },
+        credits: {
+          cast: [6, 5, 4, 3, 2, 1].map((n) => ({ name: `c${n}`, order: n })),
+          crew: [
+            { name: "Lana", job: "Director" },
+            { name: "Lilly", job: "Director" },
+            { name: "Bill", job: "Producer" },
+          ],
+        },
+        "watch/providers": {
+          results: {
+            US: {
+              link: "https://x",
+              flatrate: [
+                { provider_id: 2, provider_name: "B", logo_path: "/b", display_priority: 5 },
+                { provider_id: 1, provider_name: "A", logo_path: "/a", display_priority: 1 },
+              ],
+            },
+          },
+        },
+      },
+      "movie",
+      "US",
+    );
+    expect(t.key).toBe("movie:603");
+    expect(t.creators).toEqual(["Lana", "Lilly"]);
+    expect(t.cast).toEqual(["c1", "c2", "c3", "c4", "c5"]);
+    expect(t.keywords).toEqual(["simulation"]);
+    expect(t.runtime).toBe(136);
+    expect(t.providers?.flatrate.map((p) => p.name)).toEqual(["A", "B"]);
+  });
+
+  it("tv: creators, keywords under results, runtime fallback, missing region → null", () => {
+    const t = normalizeDetails(
+      {
+        id: 1396,
+        name: "Breaking Bad",
+        first_air_date: "2008-01-20",
+        episode_run_time: [],
+        last_episode_to_air: { runtime: 47 },
+        number_of_seasons: 5,
+        number_of_episodes: 62,
+        created_by: [{ name: "Vince Gilligan" }],
+        keywords: { results: [{ name: "drug dealer" }] },
+        "watch/providers": { results: { GB: {} } },
+      },
+      "tv",
+      "US",
+    );
+    expect(t.key).toBe("tv:1396");
+    expect(t.creators).toEqual(["Vince Gilligan"]);
+    expect(t.keywords).toEqual(["drug dealer"]);
+    expect(t.runtime).toBe(47);
+    expect(t.seasonCount).toBe(5);
+    expect(t.providers).toBeNull();
+  });
+});
