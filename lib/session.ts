@@ -72,7 +72,21 @@ export function negativeSignals(s: SessionData, maxRounds = 4): { key: TitleKey;
   return out;
 }
 
-/** Top candidate score per round, in path order (for the sparkline). */
-export function topScores(s: SessionData): number[] {
-  return s.path.map((_, i) => s.rounds[i]?.candidates[0]?.score).filter((x): x is number => x != null);
+/**
+ * Round confidence for the sparkline: mean score of the round's top matches
+ * (wildcards excluded). The single top score is saturated by sequels (~97–98 on
+ * almost any seed), so the mean of the top 8 is what tracks taste getting clearer.
+ */
+export function roundConfidence(round: RoundResult | undefined): number | null {
+  const top = round?.candidates.filter((c) => !c.wildcard) ?? [];
+  if (top.length === 0) return null;
+  return Math.round(top.reduce((s, c) => s + c.score, 0) / top.length);
+}
+
+/** Confidence per round along the path, in order (rounds not yet computed are skipped). */
+export function confidenceTrend(s: SessionData): { label: string; value: number }[] {
+  return s.path.flatMap((p, i) => {
+    const v = roundConfidence(s.rounds[i]);
+    return v == null ? [] : [{ label: p.title, value: v }];
+  });
 }

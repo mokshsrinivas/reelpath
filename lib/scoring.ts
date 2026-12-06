@@ -1,7 +1,8 @@
 /**
  * Pure scoring logic. No I/O, so it is fully unit-testable.
  *
- *   profile    = normalize( Σ wᵢ·vᵢ  −  Σ negatives )      (path embeddings, recency-weighted)
+ *   profile    = normalize( Σ wᵢ·vᵢ  −  Σ negatives )      (path embeddings, recency-weighted;
+ *                negatives = skipped titles minus what they share with that round's pick)
  *   similarity = map cosine(profile, candidate) into [0,1] with a fixed floor/ceiling
  *   tmdb       = recency-weighted, rank-aware agreement of recent picks' TMDB lists
  *   quality    = vote average (5→0 … 8.5→1) × confidence from log(vote count)
@@ -18,7 +19,7 @@
  */
 
 import type { TitleKey } from "./types";
-import { cosine, normalize, weightedSum, type Vec } from "./vectors";
+import { cosine, dot, normalize, weightedSum, type Vec } from "./vectors";
 
 /* ---------- Constants ---------- */
 
@@ -29,22 +30,23 @@ export const WEIGHTS = { similarity: 0.65, tmdb: 0.2, quality: 0.15 } as const;
 
 /**
  * Negative signal: each title shown but not picked in a round pulls the profile
- * away by 0.15 × (that round's pick weight). Capped per round at 0.3 × pick weight:
- * with 9 skips a round, uncapped skips (1.35) would outweigh the pick itself and,
- * since skipped titles share the pick's neighbourhood, push the profile out of it.
+ * away by 0.15 × (that round's pick weight), along the part of the skipped title
+ * that differs from the pick. Capped per round at 0.3 × pick weight: with 9 skips
+ * a round, uncapped skips (1.35) would outweigh the pick itself.
  */
 export const NEGATIVE = { perTitle: 0.15, perRoundCap: 0.3 } as const;
 
 /**
  * cosine → [0,1]. Gemini embeddings of any two film fingerprints sit well above 0,
  * so raw cosine is mapped linearly from FLOOR (≈ unrelated titles) to CEIL (≈ near-duplicates).
- * PROVISIONAL: re-tune against real Gemini rounds (see README).
+ * Measured Dec 2026 on gemini-embedding-2 @ 768-d: unrelated titles median 0.72,
+ * a seed's own top recs median 0.785, sequels ~0.91 (see README).
  */
-export const COSINE_RANGE = { floor: 0.55, ceil: 0.9 } as const;
+export const COSINE_RANGE = { floor: 0.7, ceil: 0.9 } as const;
 
 /** Fixed logistic calibrations raw → 0..100 (never fitted per round). */
 export const CALIBRATION = {
-  embeddings: { midpoint: 0.5, steepness: 10 },
+  embeddings: { midpoint: 0.45, steepness: 8 },
   keywords: { midpoint: 0.45, steepness: 10 },
 } as const;
 
@@ -110,6 +112,14 @@ export function recencyMean(values: number[]): number {
   return values.reduce((s, v, i) => s + w[i] * v, 0) / total;
 }
 
+/** v minus its projection onto unit vector u (the part of v that u doesn't explain). */
+export function rejectFrom(v: Vec, u: Vec): Float32Array {
+  const d = dot(v, u);
+  const out = new Float32Array(v.length);
+  for (let i = 0; i < v.length; i++) out[i] = v[i] - d * u[i];
+  return out;
+}
+
 export function clamp01(x: number): number {
   return Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0;
 }
@@ -132,9 +142,13 @@ export function tasteProfile(pathVecs: Vec[], negatives: NegativeSignal[] = []):
     byRound.set(neg.round, [...(byRound.get(neg.round) ?? []), neg.vec]);
   }
   for (const [round, vecs] of byRound) {
+    const pick = normalize(pathVecs[round + 1]);
     const pickWeight = w[round + 1];
     const each = Math.min(NEGATIVE.perTitle, NEGATIVE.perRoundCap / vecs.length) * pickWeight;
-    for (const vec of vecs) items.push({ vec, weight: -each });
+    // Subtract only what the skipped title has that the pick doesn't (its component
+    // orthogonal to the pick). Skips usually share the pick's genre; penalizing that
+    // shared part would push the profile away from the very theme the user chose.
+    for (const vec of vecs) items.push({ vec: rejectFrom(normalize(vec), pick), weight: -each });
   }
   return normalize(weightedSum(items, dims));
 }

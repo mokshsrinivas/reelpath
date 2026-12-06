@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { excludedKeys, negativeSignals } from "@/lib/session";
+import { confidenceTrend, excludedKeys, negativeSignals } from "@/lib/session";
 import { useSession } from "@/lib/store";
 import type { RoundResult } from "@/lib/types";
 import { Breadcrumb } from "./Breadcrumb";
@@ -55,12 +55,8 @@ export function Explorer() {
 
   const shown = round ?? previous;
 
-  // Top (non-wildcard) match per round along the current path, for the sparkline.
-  const trend = path.flatMap((p, i) => {
-    const r = rounds[i];
-    const top = r?.candidates.find((c) => !c.wildcard);
-    return top ? [{ label: p.title, score: top.score }] : [];
-  });
+  // Mean top-match score per round along the current path, for the sparkline.
+  const trend = confidenceTrend({ path, rounds });
   const selected =
     shown && selectedKey
       ? selectedKey === shown.center.key
@@ -76,7 +72,7 @@ export function Explorer() {
         </button>
         <span className="h-5 w-px shrink-0 bg-border" />
         <Breadcrumb path={path} onJump={jumpTo} />
-        <Sparkline values={trend.map((t) => t.score)} labels={trend.map((t) => t.label)} />
+        <Sparkline values={trend.map((t) => t.value)} labels={trend.map((t) => t.label)} />
         <button
           type="button"
           onClick={reset}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excludedKeys, negativeSignals, pushTitle, skipCounts, startSession, topScores, truncateTo, type SessionData } from "@/lib/session";
+import { excludedKeys, negativeSignals, pushTitle, skipCounts, startSession, confidenceTrend, truncateTo, type SessionData } from "@/lib/session";
 import type { RoundResult, ScoredTitle, Title, TitleKey, TitleSummary } from "@/lib/types";
 
 const summary = (key: string): TitleSummary => ({
@@ -94,12 +94,15 @@ describe("negativeSignals", () => {
   });
 });
 
-describe("pushTitle / topScores", () => {
+describe("pushTitle / confidenceTrend", () => {
   it("does not add a title already in the path", () => {
     const s = sample();
     expect(pushTitle(s, summary("movie:2"))).toBe(s);
   });
-  it("reports top score per round in order", () => {
-    expect(topScores(sample())).toEqual([40, 55, 70]);
+  it("reports mean top-match score per round, in order, ignoring wildcards", () => {
+    const s = sample();
+    s.rounds[2].candidates.push({ ...s.rounds[2].candidates[0], key: "movie:99" as TitleKey, score: 1, wildcard: true });
+    expect(confidenceTrend(s).map((t) => t.value)).toEqual([39, 55, 70]); // (40+39+38)/3, (55+54)/2, (70+69)/2
+    expect(confidenceTrend(s).map((t) => t.label)).toEqual(["movie:1", "movie:2", "movie:3"]);
   });
 });

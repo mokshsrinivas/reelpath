@@ -7,7 +7,7 @@ const H = 24;
 const PAD = 3;
 
 /**
- * Top match score per round. The y-axis is fixed at 0–100 (never auto-scaled),
+ * Round confidence (mean score of the top 8 matches) per round. The y-axis is fixed at 0–100 (never auto-scaled),
  * so a rising line means scores really rose, not that the axis zoomed in.
  */
 export function Sparkline({ values, labels }: { values: number[]; labels: string[] }) {
@@ -24,13 +24,13 @@ export function Sparkline({ values, labels }: { values: number[]; labels: string
   return (
     <div
       className="relative hidden shrink-0 items-center gap-2 rounded-full border border-border/70 px-2.5 py-1 sm:flex"
-      aria-label={`Top match score by round: ${values.join(", ")}`}
+      aria-label={`Average top-8 match score by round: ${values.join(", ")}`}
       role="img"
     >
       <span className="text-[10px] leading-tight text-muted">
-        Top
+        Match
         <br />
-        match
+        confidence
       </span>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="overflow-visible" onMouseLeave={() => setHover(null)}>
         {/* recessive 50-line reference */}
@@ -63,7 +63,7 @@ export function Sparkline({ values, labels }: { values: number[]; labels: string
         <div className="pointer-events-none absolute top-full right-0 z-30 mt-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[11px] whitespace-nowrap shadow-xl">
           <span className="text-muted">Round {hover + 1} · </span>
           <span className="text-foreground">{labels[hover]}</span>
-          <span className="text-muted"> · top match </span>
+          <span className="text-muted"> · avg top-8 match </span>
           <span className="font-semibold text-foreground">{values[hover]}</span>
         </div>
       )}

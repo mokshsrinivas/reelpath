@@ -81,11 +81,22 @@ describe("tasteProfile: negative signal", () => {
   });
 
   it("caps a round's total pull so skips can't outweigh the pick", () => {
-    const nine = Array.from({ length: 9 }, () => ({ vec: Y, round: 0 }));
-    const p = tasteProfile([X, Y], nine); // picked Y, but 9 skips also near Y
-    expect(cosine(p, Y)).toBeGreaterThan(0);
+    const yz = [0, Math.SQRT1_2, Math.SQRT1_2]; // shares Y with the pick, plus something new (Z)
+    const nine = Array.from({ length: 9 }, () => ({ vec: yz, round: 0 }));
+    const p = tasteProfile([X, Y], nine);
     const totalPull = Math.min(9 * NEGATIVE.perTitle, NEGATIVE.perRoundCap); // × pick weight 1
-    expect(p[1] / p[0]).toBeCloseTo((1 - totalPull) / 0.75);
+    expect(p[2] / p[1]).toBeCloseTo((-totalPull * Math.SQRT1_2) / 1);
+  });
+
+  it("only penalizes what a skipped title has that the pick doesn't", () => {
+    // Skipped a near-twin of the pick (same genre): the shared part is not penalized.
+    const p = tasteProfile([X, Y], [{ vec: Y, round: 0 }]);
+    expect(Array.from(p)).toEqual(Array.from(tasteProfile([X, Y])));
+    // The pick's direction keeps its weight even when every skip leans the same way.
+    const yz = [0, 0.8, 0.6];
+    const q = tasteProfile([X, Y], Array.from({ length: 9 }, () => ({ vec: yz, round: 0 })));
+    expect(q[1] / q[0]).toBeCloseTo(1 / 0.75);
+    expect(q[2]).toBeLessThan(0);
   });
 
   it("ignores skips from the open round or out of range", () => {

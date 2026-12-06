@@ -81,7 +81,10 @@ and a hash of the text, so a title is never embedded twice.
 
 **Taste profile.**
 `profile = normalize( Σ wᵢ·vᵢ − Σ negatives )`. A title that was shown but not picked pulls the profile away
-by 0.15 × the weight of the pick made in that round (recency-decayed like everything else). A round's total
+by 0.15 × the weight of the pick made in that round (recency-decayed like everything else), and only along
+**what it has that the pick doesn't** (its component orthogonal to the pick). Skipped titles usually share the
+pick's genre; subtracting them whole pushed the profile away from the theme you'd just chosen (measured: Breaking
+Bad → Better Call Saul confidence fell 78 → 71). "Chose X over Y" now penalizes what makes Y different from X. A round's total
 pull is capped at 0.3 × the pick's weight: with 9 skips a round, uncapped skips would outweigh the pick, and
 since skipped titles share the pick's neighbourhood they'd push the profile right out of it. Only the last 4
 completed rounds contribute.
@@ -94,14 +97,14 @@ with no poster. The pool is pre-ranked cheaply and the top 40 are fetched, embed
 
 | Term         | Definition |
 | ------------ | ---------- |
-| `similarity` | `cosine(profile, candidate)` mapped linearly from 0.55 → 0 to 0.90 → 1 (fixed range; see below) |
+| `similarity` | `cosine(profile, candidate)` mapped linearly from 0.70 → 0 to 0.90 → 1 (fixed range; see below) |
 | `tmdb`       | recency-weighted mean over the last 8 picks of how strongly each pick's TMDB lists include the candidate: 1.0 at the top of `/recommendations`, fading to 0.5 at the bottom; `/similar` hits count 0.6× |
 | `quality`    | vote average mapped 5 → 0 … 8.5 → 1, times confidence `log10(votes+1)/4` (full at 10k votes) |
 | `raw`        | `0.65·similarity + 0.20·tmdb + 0.15·quality` |
-| `score`      | fixed logistic `100 / (1 + e^(−10·(raw − 0.5)))`, rounded |
+| `score`      | fixed logistic `100 / (1 + e^(−8·(raw − 0.45)))`, rounded |
 
 - **Calibration is fixed, never fitted per round**, so the same raw value always means the same score. The cosine
-  range and logistic midpoint are provisional until tuned against real Gemini rounds.
+  range and logistic were measured on real Gemini rounds (data below).
 - **No depth bonus.** Every term is a normalized weighted mean or a fixed mapping; repeating the same pick five
   times gives exactly the same scores as picking it once (there's a unit test for that). Scores rise only when
   the profile gets more specific: consistent picks pull the profile toward one region, so on-theme candidates sit
@@ -113,8 +116,30 @@ with no poster. The pool is pre-ranked cheaply and the top 40 are fetched, embed
 titles with decent quality (≥ 0.45) that aren't unrelated (similarity ≥ 0.2), preferring a primary genre the
 top 8 don't already cover. Wildcards show their real score, which is usually lower: that's the point.
 
-**Sparkline.** The header plots the top (non-wildcard) score per round on a fixed 0–100 axis, so a rising line
-means confidence actually rose.
+**Sparkline.** The header plots each round's *match confidence*, the mean score of its top 8 (wildcards
+excluded), on a fixed 0–100 axis, so a rising line means confidence actually rose. (The single top score is a
+poor trend signal: on almost any seed it's a sequel at 97–98, so it starts at the ceiling.)
+
+**Calibration data** (Dec 2026, `gemini-embedding-2` @ 768-d, 8 unrelated seeds):
+
+| Pair                                   | cosine p10 | median | p90  | max  |
+| -------------------------------------- | ---------- | ------ | ---- | ---- |
+| seed vs. its own top TMDB recs         | 0.76       | 0.785  | 0.85 | 0.91 |
+| seed vs. other seeds' recs (unrelated) | 0.70       | 0.72   | 0.75 | 0.79 |
+
+So similarity maps cosine 0.70 → 0 and 0.90 (sequel-level) → 1, and the logistic is
+`100 / (1 + e^(−8·(raw − 0.45)))`. Observed round confidence (mean of top 8) in full sessions, skips included:
+
+| Path                                         | Round confidence |
+| -------------------------------------------- | ---------------- |
+| Breaking Bad → Better Call Saul → Ozark      | 78 → 73 → 80     |
+| The Matrix → Terminator 2 → The Terminator   | 76 → 86 → 82     |
+| Toy Story → Up → Inside Out                  | 82 → 79 → 80     |
+| The Matrix → Pride & Prejudice (two ways)    | 76 → 61          |
+
+Skipped titles come back in later rounds with (rightly) lower scores, which pulls the mean down a few points
+on round 2; the *ranking* gets sharper (after skipping the Toy Story sequels for Up, they drop from 98 to the
+high 80s and round 3 surfaces Inside Out 2, Monsters, Inc. and Elio). Contradictory paths drop clearly.
 
 ## Attribution
 

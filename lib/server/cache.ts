@@ -18,11 +18,18 @@ type CacheDb = Database.Database;
 // Survive Next.js dev hot reloads without opening a new handle each time.
 const globalForDb = globalThis as unknown as { __reelpathDb?: CacheDb };
 
+// Per module instance: a hot reload re-runs the (idempotent) schema on the reused handle.
+let schemaReady = false;
+
 function db(): CacheDb {
-  if (globalForDb.__reelpathDb) return globalForDb.__reelpathDb;
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  const conn = new Database(DB_PATH);
-  conn.pragma("journal_mode = WAL");
+  if (!globalForDb.__reelpathDb) {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    const conn = new Database(DB_PATH);
+    conn.pragma("journal_mode = WAL");
+    globalForDb.__reelpathDb = conn;
+  }
+  const conn = globalForDb.__reelpathDb;
+  if (schemaReady) return conn;
   conn.exec(`
     CREATE TABLE IF NOT EXISTS http_cache (
       key        TEXT PRIMARY KEY,
@@ -34,7 +41,7 @@ function db(): CacheDb {
       vec BLOB NOT NULL
     );
   `);
-  globalForDb.__reelpathDb = conn;
+  schemaReady = true;
   return conn;
 }
 
