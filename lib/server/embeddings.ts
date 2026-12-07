@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { EMBEDDING } from "../config";
 import { fingerprint } from "../fingerprint";
 import { normalize } from "../vectors";
-import type { Title, TitleKey } from "../types";
+import { songFingerprint } from "../songs";
+import type { Kind, Title, TitleKey } from "../types";
 import { vectorsGet, vectorsSet } from "./cache";
 import { env } from "./env";
 
@@ -89,10 +90,17 @@ export async function embedTitles(titles: Title[]): Promise<Map<TitleKey, Float3
   return new Map(titles.map((t, i) => [t.key, vecs[i]]));
 }
 
-/** Embed what the user said they like, phrased like a viewer's request. */
-export async function embedIntent(intent: string): Promise<Float32Array | undefined> {
+/** Embed songs by how they sound (Gemini's listening notes). Songs without notes are left out. */
+export async function embedSongs(songs: Title[]): Promise<Map<TitleKey, Float32Array>> {
+  const heard = songs.filter((s) => s.song?.analysis);
+  const vecs = await embedTexts(heard.map((s) => songFingerprint(s.song!.analysis!)));
+  return new Map(heard.map((s, i) => [s.key, vecs[i]]));
+}
+
+/** Embed what the user said they like, phrased like a viewer's (or listener's) request. */
+export async function embedIntent(intent: string, kind: Kind = "screen"): Promise<Float32Array | undefined> {
   const text = intent.trim();
   if (!text) return undefined;
-  const [vec] = await embedTexts([`What I want to watch: ${text}`]);
+  const [vec] = await embedTexts([`${kind === "song" ? "What I want to listen to" : "What I want to watch"}: ${text}`]);
   return vec;
 }

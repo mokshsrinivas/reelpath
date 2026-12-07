@@ -3,7 +3,7 @@
  * Pure prompt building + validation; the Gemini call is in lib/server/llm.ts.
  */
 import { z } from "zod";
-import { clip, label, oneLine } from "./rerank";
+import { clip, label, oneLine, songLine } from "./rerank";
 
 import type { Title } from "./types";
 
@@ -32,6 +32,14 @@ Return:
 - "why": 2 or 3 sentences, second person, specific and concrete about what the chosen title shares with their path and stated likes. No hype words ("masterpiece", "must-watch"), no spoilers.
 - "threads": up to 3 items linking a path title to the choice: "from" is that path title exactly as given, "link" is at most 10 words on what connects them.`;
 
+export const SONG_WHY_SYSTEM_INSTRUCTION = `You explain a song recommendation to the person who found it.
+They started from one song and clicked through a path of songs they liked, then chose a final song to listen to.
+Each song comes with notes from listening to it. Talk about sound and feeling: tempo, texture, instruments, voice, production, mood, what it evokes. Not fame or trivia.
+Return:
+- "headline": at most 8 words, a crisp hook for why this is the right pick. No song or artist names.
+- "why": 2 or 3 sentences, second person, concrete about what the chosen song shares with their path and stated likes. No hype words.
+- "threads": up to 3 items linking a path song to the choice: "from" is that path song's title exactly as given (title only), "link" is at most 10 words on what they share musically or emotionally.`;
+
 export function buildWhyPrompt({ path, intent, chosen }: WhyInput): string {
   return [
     "PATH (oldest first):",
@@ -39,7 +47,10 @@ export function buildWhyPrompt({ path, intent, chosen }: WhyInput): string {
     "",
     `STATED LIKES: ${intent.trim() ? clip(intent.trim(), 300) : "(none given)"}`,
     "",
-    `CHOSEN: ${label(chosen)} | ${chosen.genres.slice(0, 3).join(", ") || "n/a"} | ${clip(chosen.overview.replace(/\s+/g, " "), 400)}`,
+    `CHOSEN: ${label(chosen)} | ${chosen.genres.slice(0, 3).join(", ") || "n/a"} | ${clip(
+      chosen.mediaType === "song" ? songLine(chosen) : chosen.overview.replace(/\s+/g, " "),
+      400,
+    )}`,
   ].join("\n");
 }
 
@@ -75,7 +86,14 @@ export function clipWords(s: string, maxChars: number): string {
 }
 
 /** "The Matrix (1999, film)" → "the matrix": models echo the prompt's label format. */
-const bareTitle = (s: string) => s.trim().replace(/\s*\([^)]*\)\s*$/, "").toLowerCase();
+const bareTitle = (s: string) =>
+  s
+    .trim()
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/\s+by\s+.+$/i, "")
+    .replace(/^["'“]|["'”]$/g, "")
+    .trim()
+    .toLowerCase();
 
 /** Validate; keep only threads that name a real path title (case-insensitive), max 3. */
 export function parseWhyResponse(raw: unknown, pathTitles: string[]): WhyResult {

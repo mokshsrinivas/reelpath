@@ -2,7 +2,7 @@
  * Pure functions that turn raw TMDB JSON into our internal types.
  * Kept free of I/O so they are easy to unit test.
  */
-import type { MediaType, Provider, Title, TitleSummary, Trailer, WatchProviders } from "./types";
+import type { ScreenType, Provider, Title, TitleSummary, Trailer, WatchProviders } from "./types";
 import { makeTitleKey } from "./types";
 
 /* ---------- Raw TMDB shapes (only the fields we use) ---------- */
@@ -75,7 +75,7 @@ function yearOf(date: string | undefined): number | null {
   return Number.isFinite(y) && y > 1800 ? y : null;
 }
 
-export function normalizeSummary(raw: RawListItem, mediaType: MediaType): TitleSummary {
+export function normalizeSummary(raw: RawListItem, mediaType: ScreenType): TitleSummary {
   return {
     key: makeTitleKey(mediaType, raw.id),
     id: raw.id,
@@ -93,7 +93,7 @@ export function normalizeSummary(raw: RawListItem, mediaType: MediaType): TitleS
 /** /search/multi returns people too; keep only movies and TV. */
 export function normalizeSearchResults(results: RawListItem[]): TitleSummary[] {
   return results
-    .filter((r): r is RawListItem & { media_type: MediaType } => r.media_type === "movie" || r.media_type === "tv")
+    .filter((r): r is RawListItem & { media_type: ScreenType } => r.media_type === "movie" || r.media_type === "tv")
     .map((r) => normalizeSummary(r, r.media_type));
 }
 
@@ -164,7 +164,7 @@ export function pickTrailer(videos: RawVideo[] | undefined): Trailer | null {
   return best ? { youtubeKey: best.key, name: best.name ?? "Trailer" } : null;
 }
 
-export function normalizeDetails(raw: RawDetails, mediaType: MediaType, region: string): Title {
+export function normalizeDetails(raw: RawDetails, mediaType: ScreenType, region: string): Title {
   const summary = normalizeSummary(raw, mediaType);
 
   const keywordList = raw.keywords?.keywords ?? raw.keywords?.results ?? [];

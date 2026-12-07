@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { MAX_INTENT_CHARS } from "@/lib/config";
-import type { Title, TitleKey } from "@/lib/types";
+import type { Kind, Title, TitleKey } from "@/lib/types";
 
 /** Broad "what I like about it" vibes; the seed's own TMDB keywords are added after these. */
 export const VIBES = [
@@ -19,6 +19,24 @@ export const VIBES = [
   "Suspense",
   "World-building",
 ] as const;
+
+/** Songs: how it sounds and what it makes you feel. The seed's own moods/instruments are added after these. */
+export const SONG_VIBES = [
+  "Melancholic",
+  "Euphoric",
+  "Driving beat",
+  "Dreamy",
+  "Raw vocals",
+  "Lush production",
+  "Nostalgic",
+  "Late-night",
+  "Danceable",
+  "Chill",
+  "Cathartic build",
+  "Lyrics that hit",
+] as const;
+
+export const vibesFor = (kind: Kind): readonly string[] => (kind === "song" ? SONG_VIBES : VIBES);
 
 const SEP = ", ";
 
@@ -42,7 +60,7 @@ export function joinIntent(chips: string[], text: string): string {
 /** Seed keywords worth offering as chips: short, readable, not already a vibe. */
 export function keywordChips(t: Title | null | undefined, max = 6): string[] {
   if (!t) return [];
-  const vibes = new Set(VIBES.map((v) => v.toLowerCase()));
+  const vibes = new Set([...VIBES, ...SONG_VIBES].map((v) => v.toLowerCase()));
   return t.keywords
     .filter((k) => k.length >= 3 && k.length <= 22 && !vibes.has(k.toLowerCase()) && !/\d{4}|based on|sequel/i.test(k))
     .slice(0, max);
@@ -77,6 +95,7 @@ export function IntentPicker({
   cancelLabel = "Skip",
   autoFocus,
   keywordsLoading = false,
+  kind = "screen",
 }: {
   initial: string;
   keywords: string[];
@@ -87,8 +106,10 @@ export function IntentPicker({
   autoFocus?: boolean;
   /** Show placeholder chips while the seed's keywords load. */
   keywordsLoading?: boolean;
+  kind?: Kind;
 }) {
-  const options = useMemo(() => [...VIBES, ...keywords], [keywords]);
+  const vibes = vibesFor(kind);
+  const options = useMemo(() => [...vibes, ...keywords], [vibes, keywords]);
   const start = useMemo(() => splitIntent(initial, options), [initial, options]);
   const [chips, setChips] = useState<string[]>(start.chips);
   const [text, setText] = useState(start.text);
@@ -116,7 +137,7 @@ export function IntentPicker({
                 on
                   ? "border-accent bg-accent/20 text-foreground"
                   : `border-border bg-surface-2/60 text-muted hover:border-accent/50 hover:text-foreground ${
-                      i >= VIBES.length ? "italic" : ""
+                      i >= vibes.length ? "italic" : ""
                     }`
               }`}
             >
@@ -134,7 +155,11 @@ export function IntentPicker({
         onChange={(e) => setText(e.target.value)}
         maxLength={MAX_INTENT_CHARS}
         autoFocus={autoFocus}
-        placeholder="Or in your own words: “the banter”, “morally grey leads”…"
+        placeholder={
+          kind === "song"
+            ? "Or in your own words: “the way the chorus opens up”, “sounds like driving at night”…"
+            : "Or in your own words: “the banter”, “morally grey leads”…"
+        }
         className="mt-4 w-full rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm outline-none placeholder:text-muted/70 focus:border-accent/70"
       />
       <div className="mt-4 flex items-center justify-end gap-2">

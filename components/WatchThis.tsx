@@ -6,6 +6,8 @@ import { scoreColor } from "@/lib/score-color";
 import type { Title, TitleSummary } from "@/lib/types";
 import type { WhyResult } from "@/lib/why";
 import { MediaBadge } from "./MediaBadge";
+import { PlayButton } from "./Player";
+import { SongDetails } from "./SongDetails";
 import { Providers } from "./TitleDetails";
 import { TrailerButton } from "./Trailer";
 import { SaveButton, WatchlistNavButton } from "./Watchlist";
@@ -32,8 +34,9 @@ export function WatchThis({
   const backdrop = backdropUrl(title.backdropPath, "w1280");
   const why = useWhy(title.key, path, intent);
   const byTitle = new Map(path.map((p) => [p.title, p]));
+  const song = title.mediaType === "song";
 
-  const facts = [
+  const facts = song ? [title.subtitle, title.year] : [
     title.year,
     title.runtime ? `${title.runtime} min${title.mediaType === "tv" ? " / ep" : ""}` : null,
     title.seasonCount ? `${title.seasonCount} season${title.seasonCount > 1 ? "s" : ""}` : null,
@@ -54,15 +57,19 @@ export function WatchThis({
       <div className="animate-[rise_500ms_ease-out] mx-auto flex w-full max-w-4xl flex-col gap-8 px-5 py-10 sm:flex-row sm:py-16">
         <div className="mx-auto w-52 shrink-0 sm:mx-0 sm:w-72">
           {poster ? (
-            <img src={poster} alt={title.title} className="w-full rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-white/10" />
+            <img
+              src={poster}
+              alt={title.title}
+              className={`w-full rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-white/10 ${song ? "aspect-square object-cover" : ""}`}
+            />
           ) : (
-            <div className="aspect-[2/3] w-full rounded-2xl bg-surface-2" />
+            <div className={`${song ? "aspect-square" : "aspect-[2/3]"} w-full rounded-2xl bg-surface-2`} />
           )}
         </div>
 
         <div className="min-w-0 flex-1 space-y-6">
           <div>
-            <p className="text-xs font-medium tracking-[0.25em] text-accent-2 uppercase">Watch this</p>
+            <p className="text-xs font-medium tracking-[0.25em] text-accent-2 uppercase">{song ? "Listen to this" : "Watch this"}</p>
             <h1 className="mt-2 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">{title.title}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
               <MediaBadge type={title.mediaType} />
@@ -81,7 +88,11 @@ export function WatchThis({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <TrailerButton titleKey={title.key} title={title.title} trailer={title.trailer} />
+            {song ? (
+              <PlayButton song={title} className="px-4 py-1.5 text-sm" />
+            ) : (
+              <TrailerButton titleKey={title.key} title={title.title} trailer={title.trailer} />
+            )}
             <SaveButton title={title} />
           </div>
 
@@ -102,12 +113,13 @@ export function WatchThis({
                   <ul className="space-y-2 pt-1">
                     {why.data.threads.map((t) => {
                       const src = posterUrl(byTitle.get(t.from)?.posterPath ?? null, "w92");
+                      const thumb = song ? "size-9" : "h-10 w-7";
                       return (
                         <li key={t.from} className="flex items-center gap-3 text-sm">
                           {src ? (
-                            <img src={src} alt="" className="h-10 w-7 shrink-0 rounded object-cover ring-1 ring-white/10" />
+                            <img src={src} alt="" className={`${thumb} shrink-0 rounded object-cover ring-1 ring-white/10`} />
                           ) : (
-                            <span className="h-10 w-7 shrink-0 rounded bg-surface-2" />
+                            <span className={`${thumb} shrink-0 rounded bg-surface-2`} />
                           )}
                           <span className="min-w-0">
                             <span className="text-muted">From {t.from}: </span>
@@ -129,11 +141,19 @@ export function WatchThis({
             )}
           </section>
 
-          {(why.state !== "fallback" || title.reason || summary) && (
-            <p className="text-sm leading-relaxed text-foreground/75">{title.overview}</p>
+          {song ? (
+            <section>
+              <h2 className="mb-2 text-xs font-medium tracking-[0.18em] text-muted uppercase">What Gemini heard</h2>
+              <SongDetails t={title} />
+            </section>
+          ) : (
+            <>
+              {(why.state !== "fallback" || title.reason || summary) && (
+                <p className="text-sm leading-relaxed text-foreground/75">{title.overview}</p>
+              )}
+              <Providers t={title} large />
+            </>
           )}
-
-          <Providers t={title} large />
 
           {path.length > 0 && (
             <div>

@@ -3,6 +3,8 @@
 import { posterUrl } from "@/lib/images";
 import type { ScoredTitle, Title } from "@/lib/types";
 import { MediaBadge } from "./MediaBadge";
+import { PlayButton } from "./Player";
+import { SongDetails } from "./SongDetails";
 import { scoreColor } from "@/lib/score-color";
 import { TitleDetails } from "./TitleDetails";
 import { TrailerButton } from "./Trailer";
@@ -26,6 +28,7 @@ export function SidePanel({
 }) {
   const scored = "score" in title ? title : null;
   const poster = posterUrl(title.posterPath, "w342");
+  const song = title.mediaType === "song";
 
   return (
     <aside
@@ -44,7 +47,13 @@ export function SidePanel({
       </button>
 
       <div className="flex gap-4">
-        {poster && <img src={poster} alt="" className="w-24 shrink-0 self-start rounded-xl ring-1 ring-white/10" />}
+        {poster && (
+          <img
+            src={poster}
+            alt=""
+            className={`${song ? "size-24 object-cover" : "w-24"} shrink-0 self-start rounded-xl ring-1 ring-white/10`}
+          />
+        )}
         <div className="min-w-0 flex-1 pr-6">
           <div className="flex items-center gap-2 text-xs text-muted">
             <MediaBadge type={title.mediaType} />
@@ -56,6 +65,7 @@ export function SidePanel({
             )}
           </div>
           <h2 className="mt-1 text-xl leading-tight font-semibold tracking-tight">{title.title}</h2>
+          {song && title.subtitle && <p className="text-sm text-muted">{title.subtitle}</p>}
           {scored ? (
             <div className="mt-2">
               <div className="flex items-baseline gap-1">
@@ -65,9 +75,9 @@ export function SidePanel({
                 <span className="text-xs text-muted">/ 100 match</span>
               </div>
               <div className="mt-1 space-y-1 text-[11px] text-muted">
-                <Bar label="Taste match" value={scored.components.similarity} />
-                <Bar label="TMDB agreement" value={scored.components.tmdb} />
-                <Bar label="Quality" value={scored.components.quality} />
+                <Bar label={song ? "Sound match" : "Taste match"} value={scored.components.similarity} />
+                <Bar label={song ? "Deezer agreement" : "TMDB agreement"} value={scored.components.tmdb} />
+                <Bar label={song ? "Popularity" : "Quality"} value={scored.components.quality} />
                 {scored.components.llm != null && (
                   <div className="flex items-center gap-2" title="Gemini's adjustment after reading your whole path and what you said you like (−10 to +10).">
                     <span className="w-28 shrink-0">Gemini rerank</span>
@@ -92,7 +102,7 @@ export function SidePanel({
       {scored?.reason && <p className="mt-4 text-sm text-foreground/90">“{scored.reason}”</p>}
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <TrailerButton titleKey={title.key} title={title.title} trailer={title.trailer} />
+        {song ? <PlayButton song={title} /> : <TrailerButton titleKey={title.key} title={title.title} trailer={title.trailer} />}
         <SaveButton title={title} />
         {!isCenter && onDislike && (
           <button
@@ -110,7 +120,7 @@ export function SidePanel({
       </div>
 
       <div className="mt-4">
-        <TitleDetails t={title} compact />
+        {song ? <SongDetails t={title} compact /> : <TitleDetails t={title} compact />}
       </div>
 
       <div className="sticky -bottom-5 -mx-5 mt-5 flex gap-2 bg-gradient-to-t from-surface via-surface/95 to-transparent px-5 pt-4 pb-5">
@@ -128,7 +138,7 @@ export function SidePanel({
           onClick={onWatch}
           className="flex-1 rounded-xl border border-border bg-surface-2 px-4 py-2.5 text-sm font-medium transition hover:border-accent-2/60 hover:text-accent-2"
         >
-          Watch this
+          {song ? "Listen to this" : "Watch this"}
         </button>
       </div>
     </aside>

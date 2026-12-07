@@ -12,7 +12,7 @@ import {
   type RawDetails,
   type RawListItem,
 } from "../tmdb-normalize";
-import type { MediaType, Title, TitleSummary } from "../types";
+import type { ScreenType, Title, TitleSummary } from "../types";
 
 const API = "https://api.themoviedb.org/3";
 
@@ -86,7 +86,7 @@ export async function searchTitles(query: string): Promise<TitleSummary[]> {
   return rankSearchResults(normalizeSearchResults(data.results), q).slice(0, SEARCH_MAX_RESULTS);
 }
 
-export async function getTitle(mediaType: MediaType, id: number): Promise<Title> {
+export async function getTitle(mediaType: ScreenType, id: number): Promise<Title> {
   const raw = await tmdbGet<RawDetails>(
     `/${mediaType}/${id}`,
     { language: "en-US", append_to_response: "keywords,credits,watch/providers,videos" },
@@ -96,13 +96,13 @@ export async function getTitle(mediaType: MediaType, id: number): Promise<Title>
 }
 
 /** Fetch many titles with bounded concurrency (the limiter is shared). */
-export function getTitles(refs: { mediaType: MediaType; id: number }[]): Promise<Title[]> {
+export function getTitles(refs: { mediaType: ScreenType; id: number }[]): Promise<Title[]> {
   return Promise.all(refs.map((r) => getTitle(r.mediaType, r.id)));
 }
 
 /** TMDB /recommendations and /similar for one title (used from Phase 2). */
 export async function getRelated(
-  mediaType: MediaType,
+  mediaType: ScreenType,
   id: number,
   kind: "recommendations" | "similar",
 ): Promise<TitleSummary[]> {
@@ -112,13 +112,13 @@ export async function getRelated(
     TTL.candidates,
   );
   // These endpoints return the same media type as the source title (media_type may be absent).
-  return data.results.map((r) => normalizeSummary(r, (r.media_type as MediaType) ?? mediaType));
+  return data.results.map((r) => normalizeSummary(r, (r.media_type as ScreenType) ?? mediaType));
 }
 
 /**
  * TMDB /discover for one keyword, most-voted first, pre-filtered by year and runtime.
  */
-async function discoverKeyword(mediaType: MediaType, keywordId: number, filters: Filters): Promise<TitleSummary[]> {
+async function discoverKeyword(mediaType: ScreenType, keywordId: number, filters: Filters): Promise<TitleSummary[]> {
   const date = mediaType === "movie" ? "primary_release_date" : "first_air_date";
   const params: Record<string, string> = {
     with_keywords: String(keywordId),
@@ -141,7 +141,7 @@ async function discoverKeyword(mediaType: MediaType, keywordId: number, filters:
  * top up a pool that filters have thinned out. `overlap` = how many keywords matched.
  */
 export async function discoverByKeywords(
-  mediaType: MediaType,
+  mediaType: ScreenType,
   keywordIds: number[],
   filters: Filters,
   maxKeywords = 8,

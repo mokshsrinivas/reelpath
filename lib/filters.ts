@@ -1,9 +1,9 @@
 /** Round filters: media type, max movie runtime, release-year range. Pure; shared by client and server. */
 import { z } from "zod";
-import type { MediaType } from "./types";
+import type { MediaType, ScreenType } from "./types";
 
 export interface Filters {
-  type: "all" | MediaType;
+  type: "all" | ScreenType;
   /** Minutes. Applies to movies only (TV runtimes are per episode). */
   maxRuntime: number | null;
   yearFrom: number | null;

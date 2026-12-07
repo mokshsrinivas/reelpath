@@ -5,6 +5,7 @@ import { useSession } from "@/lib/store";
 import { useWatchlist } from "@/lib/watchlist";
 import { Explorer } from "./Explorer";
 import { IntentStep } from "./IntentStep";
+import { NowPlaying } from "./Player";
 import { Landing } from "./Landing";
 import { WatchlistDrawer } from "./Watchlist";
 import { WatchThis } from "./WatchThis";
@@ -26,6 +27,7 @@ export function App() {
     <>
       <Screen />
       <WatchlistDrawer />
+      <NowPlaying />
     </>
   );
 }

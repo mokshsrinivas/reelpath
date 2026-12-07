@@ -1,5 +1,6 @@
 import "server-only";
 import { MissingEnvError } from "./env";
+import { DeezerError } from "./deezer";
 import { TmdbError } from "./tmdb";
 
 /** Turn thrown errors into a JSON response the client can show. Never leaks keys. */
@@ -17,6 +18,13 @@ export function errorResponse(err: unknown): Response {
           : "TMDB request failed. Try again in a moment.";
     console.error(err.message);
     return Response.json({ error: message, code: "tmdb" }, { status });
+  }
+  if (err instanceof DeezerError) {
+    console.error(err.message);
+    return Response.json(
+      { error: err.status === 404 ? "Song not found on Deezer." : "Deezer request failed. Try again in a moment.", code: "deezer" },
+      { status: err.status === 404 ? 404 : 502 },
+    );
   }
   console.error(err);
   return Response.json({ error: "Unexpected server error.", code: "internal" }, { status: 500 });

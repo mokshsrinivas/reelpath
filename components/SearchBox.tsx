@@ -3,14 +3,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { SEARCH_MIN_CHARS } from "@/lib/config";
 import { posterUrl } from "@/lib/images";
-import type { TitleSummary } from "@/lib/types";
+import type { Kind, TitleSummary } from "@/lib/types";
 import { MediaBadge } from "./MediaBadge";
+import { PlayButton } from "./Player";
 
 const DEBOUNCE_MS = 250;
 
 type Status = "idle" | "loading" | "done" | "error";
 
-export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary) => void; autoFocus?: boolean }) {
+export function SearchBox({
+  onSelect,
+  autoFocus,
+  kind = "screen",
+}: {
+  onSelect: (t: TitleSummary) => void;
+  autoFocus?: boolean;
+  kind?: Kind;
+}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TitleSummary[]>([]);
   const [status, setStatus] = useState<Status>("idle");
@@ -28,7 +37,7 @@ export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary)
     const timer = setTimeout(async () => {
       setStatus("loading");
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&kind=${kind}`, { signal: ctrl.signal });
         const body = (await res.json()) as { results?: TitleSummary[]; error?: string };
         if (!res.ok) throw new Error(body.error ?? "Search failed");
         setResults(body.results ?? []);
@@ -45,7 +54,7 @@ export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary)
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query]);
+  }, [query, kind]);
 
   // Close on outside click.
   useEffect(() => {
@@ -102,7 +111,7 @@ export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary)
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
-          placeholder="Start with a movie or show you love…"
+          placeholder={kind === "song" ? "Start with a song you love…" : "Start with a movie or show you love…"}
           className="w-full bg-transparent text-base text-foreground placeholder:text-muted/70 outline-none"
           spellCheck={false}
         />
@@ -115,7 +124,9 @@ export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary)
         <div className="absolute z-20 mt-2 w-full overflow-hidden rounded-2xl border border-border bg-surface/95 shadow-2xl shadow-black/60 backdrop-blur">
           {status === "error" && <p className="px-4 py-3 text-sm text-red-300">{error}</p>}
           {status === "done" && results.length === 0 && (
-            <p className="px-4 py-3 text-sm text-muted">No movies or shows match “{query.trim()}”.</p>
+            <p className="px-4 py-3 text-sm text-muted">
+              No {kind === "song" ? "songs with a preview" : "movies or shows"} match “{query.trim()}”.
+            </p>
           )}
           {status === "loading" && results.length === 0 && <SkeletonRows />}
           {results.length > 0 && status !== "error" && (
@@ -133,15 +144,22 @@ export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary)
                   }}
                   className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${i === active ? "bg-surface-2" : ""}`}
                 >
-                  <Thumb path={t.posterPath} alt={t.title} />
+                  <Thumb path={t.posterPath} alt={t.title} square={t.mediaType === "song"} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-foreground">{t.title}</div>
                     <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
                       <MediaBadge type={t.mediaType} />
+                      {t.subtitle && <span className="truncate">{t.subtitle}</span>}
                       {t.year && <span>{t.year}</span>}
                       {t.voteCount > 0 && <span>★ {t.voteAverage.toFixed(1)}</span>}
                     </div>
                   </div>
+                  {t.mediaType === "song" && (
+                    // Preview before picking; mousedown is stopped so the row isn't chosen.
+                    <span onMouseDown={(e) => e.stopPropagation()}>
+                      <PlayButton song={t} variant="round" size={32} />
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -152,12 +170,13 @@ export function SearchBox({ onSelect, autoFocus }: { onSelect: (t: TitleSummary)
   );
 }
 
-function Thumb({ path, alt }: { path: string | null; alt: string }) {
+function Thumb({ path, alt, square = false }: { path: string | null; alt: string; square?: boolean }) {
   const src = posterUrl(path, "w92");
+  const size = square ? "size-12" : "h-14 w-10";
   return src ? (
-    <img src={src} alt={alt} loading="lazy" className="h-14 w-10 shrink-0 rounded-md object-cover ring-1 ring-white/10" />
+    <img src={src} alt={alt} loading="lazy" className={`${size} shrink-0 rounded-md object-cover ring-1 ring-white/10`} />
   ) : (
-    <div className="grid h-14 w-10 shrink-0 place-items-center rounded-md bg-surface-2 text-[10px] text-muted ring-1 ring-white/10">
+    <div className={`grid ${size} shrink-0 place-items-center rounded-md bg-surface-2 text-[10px] text-muted ring-1 ring-white/10`}>
       N/A
     </div>
   );

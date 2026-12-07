@@ -1,12 +1,12 @@
 # Reelpath
 
-Enter a movie or TV show and explore an interactive network of recommendations. Every title you click
+Enter a movie, TV show **or song** and explore an interactive network of recommendations. Every title you click
 sharpens a taste profile built from your **whole path**, so recommendations (and their confidence scores)
 get more specific the deeper you go. Stop when you find something, and get a "Watch this" card with where
-it's streaming.
+it's streaming. In **Songs** mode, Gemini listens to every song's 30-second preview, so the network follows how
+songs *sound and feel*, and you can play any of them.
 
-> Status: **Phase 5 (complete)**: filters, a "why it fits" Watch-this screen, recenter animation, loading
-> skeletons, error states and a mobile layout, on top of the embedding taste profile and Gemini rerank.
+> Status: Phases 1–5 complete, plus "Not for me", trailers + watchlist, and **Songs mode**.
 
 ## Setup
 
@@ -23,7 +23,9 @@ npm run dev                  # http://localhost:3000
 | Variable         | Where to get it                                   | Needed from |
 | ---------------- | ------------------------------------------------- | ----------- |
 | `TMDB_API_KEY`   | themoviedb.org → Settings → API (v3 key **or** v4 read token) | Phase 1 |
-| `GEMINI_API_KEY` | aistudio.google.com/apikey (embeddings + rerank)  | Phase 3     |
+| `GEMINI_API_KEY` | aistudio.google.com/apikey (embeddings, rerank, listening to songs) | Phase 3 |
+
+Songs use Deezer's public API, which needs no key.
 
 Optional overrides: `GEMINI_EMBED_MODEL` (default `gemini-embedding-2`), `GEMINI_CHAT_MODEL` (default
 `gemini-3.5-flash-lite`).
@@ -40,8 +42,9 @@ Keys are only read in `lib/server/*` (guarded by `server-only`). The browser tal
 
 ```
 app/
-  api/search/route.ts        GET /api/search?q=…      → movie + TV autocomplete
-  api/title/[key]/route.ts   GET /api/title/movie:603 → full normalized Title
+  api/search/route.ts        GET /api/search?q=…&kind=screen|song → movie + TV (TMDB) or song (Deezer) autocomplete
+  api/title/[key]/route.ts   GET /api/title/movie:603 | song:<deezer id> → full normalized Title
+  api/songs/preview/[id]     GET → 302 to a freshly signed 30-second Deezer MP3
   api/round/route.ts         POST /api/round {path, exclude, negatives, intent, filters} → center + 10 scored candidates
   api/why/route.ts           POST /api/why {path, chosen, intent} → "why it fits" for the Watch-this screen
   error.tsx                  last-resort error boundary (retry / start fresh)
@@ -62,6 +65,12 @@ lib/
   server/llm.ts              Gemini Interactions API call for the rerank, cached by prompt hash
   fingerprint.ts / vectors.ts  title text for embedding; vector math
   server/cache.ts            better-sqlite3 key/value cache at .cache/reelpath.sqlite (/tmp on Vercel)
+  songs.ts                   pure song helpers: Deezer → Title, listening-notes schema/validation, fingerprint,
+                             listening-notes similarity, popularity prior (unit tested)
+  server/deezer.ts           Deezer client (search, track, artist radio/related/top, previews), cached
+  server/songs.ts            Gemini listening to previews (cached forever), song search + lookup
+  server/song-round.ts       songs round: Deezer pool + sound similarity + rerank
+  player.ts                  one shared <audio> for previews (Zustand)
 tests/                       Vitest
 ```
 
@@ -250,7 +259,55 @@ and taste summary. "Back to the network" undoes the choice.
 
 Wildcards never pad with an unrelated title: if too few candidates qualify, a round shows fewer wildcards.
 
+## Songs mode
+
+Switch **Movies & TV | Songs** on the landing page. The flow is the same: pick a seed song → say what you love about
+it (sound/feeling chips such as *Melancholic*, *Driving beat*, *Raw vocals*, plus the seed's own moods and
+instruments) → explore the network → **Go deeper** → **Listen to this**. A session is all songs or all movies/TV.
+
+**Data: Deezer.** Search, metadata, album covers and 30-second previews come from Deezer's public API (no key).
+Spotify's audio-features and recommendations endpoints are closed to new apps, so there are no off-the-shelf
+"danceability" numbers to use; Gemini listens instead. Deezer signs preview URLs for ~15 minutes, so the browser
+plays them through `/api/songs/preview/[id]`, which fetches a fresh one and redirects.
+
+**Listening.** For each song, its preview MP3 goes to Gemini (`gemini-3.5-flash-lite`, Interactions API, audio
+input, `store: false`) with a JSON schema: tempo, key, energy, valence, danceability, acousticness, instruments,
+vocals, production, genres, moods and one or two sentences on what it evokes. The instruction is to describe what
+it *hears*, not what it knows about the song. The notes are cached forever (a recording doesn't change), so each
+song is listened to once. One clip per request, eight at a time: latency grows roughly linearly with clips per
+request (1 clip ≈ 4–8 s, 8 clips in one request ≈ 54 s), while 8 single-clip requests in parallel finish in ≈ 11 s.
+A 503 "high demand" is retried once. Each clip costs ~750 input tokens (32 tokens per second of audio).
+
+**A round.**
+
+- *Pool:* for the last 3 songs, Deezer's artist radio (similar-sounding tracks across artists), the top tracks
+  of 8 related artists and the artist's own top tracks, minus the path (any version of it: remasters/live collapse),
+  repeat skips and "not for me". Pre-ranked by list agreement, max 3 per artist, top 24 are listened to.
+- *Similarity:* half the embedding of the listening notes (the fingerprint has no title or artist, only the sound)
+  against the same recency-weighted taste profile as films, with skips, stated likes and dislikes; half a
+  **listening-notes match**: the audio numbers plus word-stem overlap of moods, genres and instruments.
+- *Agreement* (the TMDB slot): how high the song sits in those Deezer lists. *Quality* becomes **popularity**
+  (log Deezer rank: 100k → 0, 700k → 0.7, 1.6M+ → 1).
+- Same calibration, same Gemini rerank (±10 with a reason about the sound, using a music-specific instruction),
+  at most 2 songs per artist.
+
+Measured on Holocene (Bon Iver): the listening-notes match rates Deezer's neighbours (S. Carey, Novo Amor, Volcano
+Choir, Gregory Alan Isakov…) 0.45–0.68 and unrelated songs 0.30–0.36 (Blinding Lights 0.36, Lose Yourself 0.31,
+Da Funk 0.30), so it maps 0.35 → 0 and 0.75 → 1. **The embedding range for songs (0.80–0.95) is provisional:** the
+free-tier embedding quota (1,000 requests/day) ran out while this was being built, so it hasn't been measured yet;
+the 50/50 blend with the calibrated listening-notes match keeps a wrong guess from dominating. Without embeddings
+the round runs on the listening-notes match alone ("Listening-notes mode").
+
+**Speed.** A cold round listens to up to 24 new songs (≈ 20–60 s depending on Gemini's load); later rounds reuse
+most notes and take a few seconds. The loading pill says it's listening.
+
+**UI.** Play buttons (with a progress ring) in search results, the side panel, the end screen and the watchlist; one
+clip plays at a time, with a "now playing" pill. The side panel and end screen show what Gemini heard (evokes line,
+mood chips, energy/mood/groove/texture meters, tempo/key, sounds, vocals, production) and link to the full song on
+Deezer. Movie filters are hidden in Songs mode.
+
 ## Attribution
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 Streaming availability data is provided by JustWatch via TMDB.
+Song data, covers and previews from Deezer.

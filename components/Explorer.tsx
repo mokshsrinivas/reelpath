@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_FILTERS, activeFilterCount, describeFilters } from "@/lib/filters";
 import { confidenceTrend, excludedKeys, negativeSignals, roundSig } from "@/lib/session";
 import { useSession } from "@/lib/store";
-import type { RoundResult, TitleKey } from "@/lib/types";
+import { kindOf, type RoundResult, type TitleKey } from "@/lib/types";
 import { Breadcrumb } from "./Breadcrumb";
 import { FilterMenu } from "./FilterMenu";
 import { GraphSkeleton } from "./GraphSkeleton";
@@ -27,10 +27,12 @@ export function Explorer() {
   const { setRound, select, goDeeper, jumpTo, choose, reset } = useSession.getState();
 
   const index = path.length - 1;
+  const songs = path[0] ? kindOf(path[0]) === "song" : false;
+  // Filters (type / runtime / years) are for movies & TV; song rounds ignore them.
   const sig = roundSig(
     path.map((p) => p.key),
     intent,
-    filters,
+    songs ? DEFAULT_FILTERS : filters,
     disliked.map((d) => d.key),
   );
   const round: RoundResult | null = rounds[index]?.pathSig === sig ? rounds[index] : null;
@@ -65,7 +67,7 @@ export function Explorer() {
         exclude: excludedKeys(state),
         negatives: negativeSignals(state),
         intent: state.intent,
-        filters: state.filters,
+        filters: kindOf(state.path[0]) === "song" ? DEFAULT_FILTERS : state.filters,
         disliked: state.disliked.map((d) => d.key),
       }),
       signal: ctrl.signal,
@@ -121,7 +123,7 @@ export function Explorer() {
         <span className="hidden h-5 w-px shrink-0 bg-border sm:block" />
         <Breadcrumb path={path} onJump={jumpTo} />
         <Sparkline values={trend.map((t) => t.value)} labels={trend.map((t) => t.label)} />
-        <FilterMenu />
+        {!songs && <FilterMenu />}
         <WatchlistNavButton />
         <button
           type="button"
@@ -158,7 +160,14 @@ export function Explorer() {
           >
             <div className="flex items-center gap-3 rounded-full border border-border bg-surface/90 px-4 py-2 text-sm text-muted shadow-xl backdrop-blur">
               <span className="size-4 animate-spin rounded-full border-2 border-muted/40 border-t-accent" />
-              {stale ? "Re-scoring for your changes…" : (
+              {stale ? (
+                "Re-scoring for your changes…"
+              ) : songs ? (
+                <span>
+                  Listening to songs around <span className="text-foreground">{path[index]?.title}</span>…{" "}
+                  <span className="text-muted/70">(new songs take a few seconds each)</span>
+                </span>
+              ) : (
                 <span>
                   Mapping titles around <span className="text-foreground">{path[index]?.title}</span>…
                 </span>
@@ -200,7 +209,7 @@ export function Explorer() {
         {round && round.candidates.length === 0 && (
           <div className="absolute inset-x-0 bottom-8 z-10 flex justify-center px-4">
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border border-border bg-surface/90 px-4 py-2.5 text-sm text-muted backdrop-blur">
-              {activeFilterCount(filters) > 0 ? (
+              {!songs && activeFilterCount(filters) > 0 ? (
                 <>
                   <span>Nothing matches your filters ({describeFilters(filters)}) from here.</span>
                   <button
@@ -241,15 +250,19 @@ export function Explorer() {
         {round?.mode === "keywords" && (
           <div
             className="absolute bottom-4 left-4 z-10 rounded-full border border-border bg-surface/90 px-3 py-1 text-[11px] text-muted"
-            title="Gemini embeddings are unavailable, so similarity uses genre and keyword overlap."
+            title={
+              songs
+                ? "Gemini embeddings are unavailable, so similarity compares the listening notes directly (tempo, energy, moods, instruments)."
+                : "Gemini embeddings are unavailable, so similarity uses genre and keyword overlap."
+            }
           >
-            Keyword mode: embeddings unavailable
+            {songs ? "Listening-notes mode: embeddings unavailable" : "Keyword mode: embeddings unavailable"}
           </div>
         )}
 
         {round && !selected && round.candidates.length > 0 && (
           <p className="pointer-events-none absolute right-4 bottom-4 hidden max-w-[16rem] text-right text-[11px] leading-snug text-muted/80 md:block">
-            Click a title for details. Bigger and closer = better match; dashed teal = wildcard.
+            Click a {songs ? "song to hear it" : "title"} for details. Bigger and closer = better match; dashed teal = wildcard.
           </p>
         )}
 

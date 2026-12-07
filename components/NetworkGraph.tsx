@@ -9,13 +9,14 @@ import ForceGraph2D, {
 } from "react-force-graph-2d";
 import { posterUrl } from "@/lib/images";
 import { scoreColor } from "@/lib/score-color";
-import type { RoundResult, TitleKey } from "@/lib/types";
+import type { MediaType, RoundResult, TitleKey } from "@/lib/types";
 
 interface GNode {
   id: TitleKey;
   title: string;
   year: number | null;
-  mediaType: "movie" | "tv";
+  mediaType: MediaType;
+  subtitle?: string;
   poster: string | null;
   score: number | null; // null for the center
   r: number;
@@ -102,8 +103,13 @@ function paintBody(
   const img = node.poster ? getImage(node.poster) : null;
   if (img?.complete && img.naturalWidth > 0) {
     const w = r * 2;
-    const h = w * 1.5;
-    ctx.drawImage(img, x - w / 2, y - h / 2 + r * 0.25, w, h);
+    if (node.mediaType === "song") {
+      // Album covers are square: fill the circle.
+      ctx.drawImage(img, x - r, y - r, w, w);
+    } else {
+      const h = w * 1.5;
+      ctx.drawImage(img, x - w / 2, y - h / 2 + r * 0.25, w, h);
+    }
   }
   ctx.restore();
 
@@ -219,6 +225,7 @@ export default function NetworkGraph({
       title: c.title,
       year: c.year,
       mediaType: c.mediaType,
+      subtitle: c.subtitle,
       poster: posterUrl(c.posterPath, "w342"),
       score: null,
       r: CENTER_R,
@@ -237,6 +244,7 @@ export default function NetworkGraph({
         title: t.title,
         year: t.year,
         mediaType: t.mediaType,
+        subtitle: t.subtitle,
         poster: posterUrl(t.posterPath, "w185"),
         score: t.score,
         r: radiusFor(t.score),
@@ -351,7 +359,7 @@ export default function NetworkGraph({
   );
 
   const tooltip = useCallback((n: N) => {
-    const meta = [n.year, n.mediaType === "tv" ? "TV" : "Movie"]
+    const meta = (n.mediaType === "song" ? [n.subtitle, n.year] : [n.year, n.mediaType === "tv" ? "TV" : "Movie"])
       .filter(Boolean)
       .join(" · ");
     const score =
@@ -366,7 +374,7 @@ export default function NetworkGraph({
       : "";
     return `<div style="background:#0f1117f2;border:1px solid #23273a;border-radius:10px;padding:8px 10px;max-width:220px;font-family:var(--font-geist-sans),system-ui;box-shadow:0 10px 30px #0008">
       <div style="font-weight:600;font-size:13px;color:#e8eaf2">${escapeHtml(n.title)}</div>
-      <div style="color:#8a90a6;font-size:11px">${meta}</div>${score}${wild}${reason}</div>`;
+      <div style="color:#8a90a6;font-size:11px">${escapeHtml(meta)}</div>${score}${wild}${reason}</div>`;
   }, []);
 
   return (

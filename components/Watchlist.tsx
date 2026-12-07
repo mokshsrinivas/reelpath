@@ -6,6 +6,7 @@ import { useSession } from "@/lib/store";
 import type { TitleSummary } from "@/lib/types";
 import { useWatchlist } from "@/lib/watchlist";
 import { MediaBadge } from "./MediaBadge";
+import { PlayButton } from "./Player";
 import { TrailerButton } from "./Trailer";
 
 const BookmarkIcon = ({ filled }: { filled: boolean }) => (
@@ -27,7 +28,7 @@ export function SaveButton({ title }: { title: TitleSummary & { reason?: string 
       }`}
     >
       <BookmarkIcon filled={saved} />
-      {saved ? "On watchlist" : "Watchlist"}
+      {title.mediaType === "song" ? (saved ? "Saved" : "Save") : saved ? "On watchlist" : "Watchlist"}
     </button>
   );
 }
@@ -95,20 +96,25 @@ export function WatchlistDrawer() {
         {items.length === 0 ? (
           <div className="grid flex-1 place-items-center p-8 text-center text-sm text-muted">
             <p>
-              Nothing saved yet. Click a title in the network and hit <span className="text-foreground">Watchlist</span> to
-              keep it for later.
+              Nothing saved yet. Click a title in the network and hit <span className="text-foreground">Watchlist</span>{" "}
+              (or <span className="text-foreground">Save</span> for songs) to keep it for later.
             </p>
           </div>
         ) : (
           <ul className="flex-1 divide-y divide-border/60 overflow-y-auto">
             {items.map(({ title: t, reason, addedAt }) => {
               const src = posterUrl(t.posterPath, "w185");
+              const song = t.mediaType === "song";
               return (
                 <li key={t.key} className="flex gap-3 px-5 py-3.5">
                   {src ? (
-                    <img src={src} alt="" className="h-24 w-16 shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
+                    <img
+                      src={src}
+                      alt=""
+                      className={`${song ? "size-16" : "h-24 w-16"} shrink-0 rounded-lg object-cover ring-1 ring-white/10`}
+                    />
                   ) : (
-                    <div className="h-24 w-16 shrink-0 rounded-lg bg-surface-2" />
+                    <div className={`${song ? "size-16" : "h-24 w-16"} shrink-0 rounded-lg bg-surface-2`} />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-[11px] text-muted">
@@ -116,10 +122,17 @@ export function WatchlistDrawer() {
                       {t.year && <span>{t.year}</span>}
                       <span title={new Date(addedAt).toLocaleString()}>· saved {relativeDays(addedAt)}</span>
                     </div>
-                    <p className="mt-0.5 truncate font-medium">{t.title}</p>
+                    <p className="mt-0.5 truncate font-medium">
+                      {t.title}
+                      {t.subtitle && <span className="font-normal text-muted"> · {t.subtitle}</span>}
+                    </p>
                     {reason && <p className="mt-0.5 line-clamp-2 text-xs text-muted">“{reason}”</p>}
                     <div className="mt-2 flex flex-wrap items-center gap-1">
-                      <TrailerButton titleKey={t.key} title={t.title} size="sm" />
+                      {song ? (
+                        <PlayButton song={t} variant="round" size={26} />
+                      ) : (
+                        <TrailerButton titleKey={t.key} title={t.title} size="sm" />
+                      )}
                       <button
                         type="button"
                         onClick={() => {

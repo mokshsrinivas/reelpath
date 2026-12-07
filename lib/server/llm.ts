@@ -3,13 +3,15 @@ import { createHash } from "node:crypto";
 import { LLM } from "../config";
 import {
   RERANK_JSON_SCHEMA,
+  SONG_SYSTEM_INSTRUCTION,
   SYSTEM_INSTRUCTION,
   buildRerankPrompt,
   parseRerankResponse,
   type RerankInput,
   type RerankResult,
 } from "../rerank";
-import { WHY_JSON_SCHEMA, WHY_SYSTEM_INSTRUCTION, buildWhyPrompt, parseWhyResponse, type WhyInput, type WhyResult } from "../why";
+import { kindOf } from "../types";
+import { SONG_WHY_SYSTEM_INSTRUCTION, WHY_JSON_SCHEMA, WHY_SYSTEM_INSTRUCTION, buildWhyPrompt, parseWhyResponse, type WhyInput, type WhyResult } from "../why";
 import { cached } from "./cache";
 import { env } from "./env";
 
@@ -30,7 +32,15 @@ interface InteractionResponse {
   error?: { message?: string };
 }
 
-async function generateJson(system: string, input: string, schema: object): Promise<unknown> {
+/** A multimodal input part (Interactions API). */
+export type InputPart = { type: "text"; text: string } | { type: "audio"; data: string; mime_type: string };
+
+export async function generateJson(
+  system: string,
+  input: string | InputPart[],
+  schema: object,
+  timeoutMs: number = LLM.timeoutMs,
+): Promise<unknown> {
   const res = await fetch(API, {
     method: "POST",
     headers: {
@@ -43,8 +53,10 @@ async function generateJson(system: string, input: string, schema: object): Prom
       system_instruction: system,
       input,
       response_format: { type: "text", mime_type: "application/json", schema },
+      // Interactions are stored server-side by default; we never need them again.
+      store: false,
     }),
-    signal: AbortSignal.timeout(LLM.timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
   });
   const body = (await res.json().catch(() => ({}))) as InteractionResponse;
@@ -68,13 +80,15 @@ function cachedJson(kind: string, system: string, prompt: string, schema: object
 
 /** "Why it fits" for the Watch-this screen. Throws on any failure. */
 export async function explainChoice(input: WhyInput): Promise<WhyResult> {
-  const raw = await cachedJson("why", WHY_SYSTEM_INSTRUCTION, buildWhyPrompt(input), WHY_JSON_SCHEMA);
+  const system = kindOf(input.chosen) === "song" ? SONG_WHY_SYSTEM_INSTRUCTION : WHY_SYSTEM_INSTRUCTION;
+  const raw = await cachedJson("why", system, buildWhyPrompt(input), WHY_JSON_SCHEMA);
   return parseWhyResponse(raw, input.path.map((t) => t.title));
 }
 
 /** Rerank + reasons + taste summary. Cached by (model, prompt). Throws on any failure. */
 export async function rerank(input: RerankInput): Promise<RerankResult> {
-  const raw = await cachedJson("rerank", SYSTEM_INSTRUCTION, buildRerankPrompt(input), RERANK_JSON_SCHEMA);
+  const song = input.path[0] && kindOf(input.path[0]) === "song";
+  const raw = await cachedJson("rerank", song ? SONG_SYSTEM_INSTRUCTION : SYSTEM_INSTRUCTION, buildRerankPrompt(input), RERANK_JSON_SCHEMA);
   return parseRerankResponse(
     raw,
     input.candidates.map((c) => c.title.key),

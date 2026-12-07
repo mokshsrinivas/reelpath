@@ -190,8 +190,8 @@ export function tasteProfile(
   return normalize(weightedSum([{ vec: base, weight: 1 }, { vec: extra, weight: INTENT_STRENGTH }], dims));
 }
 
-export function similarityFromCosine(cos: number): number {
-  const { floor, ceil } = COSINE_RANGE;
+export function similarityFromCosine(cos: number, range: { floor: number; ceil: number } = COSINE_RANGE): number {
+  const { floor, ceil } = range;
   return clamp01((cos - floor) / (ceil - floor));
 }
 
@@ -265,18 +265,40 @@ export interface RoundInputs {
     /** Titles the user marked "Not for me". */
     dislikes?: Vec[];
   };
+  /** Override the quality prior per candidate (songs use Deezer popularity instead of votes). */
+  quality?: Map<TitleKey, number>;
+  /** Without embeddings: similarity per candidate instead of genre/keyword overlap (songs compare listening notes). */
+  fallbackSimilarity?: (c: CandidateInput) => number;
+  /** With embeddings: mix in another similarity, `weight` of it (songs blend in their listening-notes match). */
+  similarityBlend?: { weight: number; fn: (c: CandidateInput) => number };
+  /** Override the cosine → similarity mapping (songs' embeddings sit in a different range). */
+  cosineRange?: { floor: number; ceil: number };
 }
 
-export function scoreRound({ path, candidates, window, embeddings }: RoundInputs): { mode: ScoreMode; scored: Scored[] } {
+export function scoreRound({
+  path,
+  candidates,
+  window,
+  embeddings,
+  quality: qualityOverride,
+  cosineRange,
+  fallbackSimilarity,
+  similarityBlend,
+}: RoundInputs): { mode: ScoreMode; scored: Scored[] } {
   const mode: ScoreMode = embeddings ? "embeddings" : "keywords";
   const cosines = embeddings ? embeddingCosines(candidates, embeddings) : new Map<TitleKey, number>();
 
   const scored = candidates
     .map((c) => {
       const cos = cosines.get(c.key);
-      const similarity = cos != null ? similarityFromCosine(cos) : clamp01(contentSimilarity(c, path));
+      const similarity =
+        cos != null
+          ? similarityBlend
+            ? (1 - similarityBlend.weight) * similarityFromCosine(cos, cosineRange) + similarityBlend.weight * clamp01(similarityBlend.fn(c))
+            : similarityFromCosine(cos, cosineRange)
+          : clamp01(fallbackSimilarity ? fallbackSimilarity(c) : contentSimilarity(c, path));
       const tmdb = clamp01(tmdbSignal(c.key, window));
-      const quality = qualityPrior(c.voteAverage, c.voteCount);
+      const quality = qualityOverride?.get(c.key) ?? qualityPrior(c.voteAverage, c.voteCount);
       const raw = clamp01(WEIGHTS.similarity * similarity + WEIGHTS.tmdb * tmdb + WEIGHTS.quality * quality);
       return { key: c.key, raw, score: calibrate(raw, mode), components: { similarity, tmdb, quality } };
     })

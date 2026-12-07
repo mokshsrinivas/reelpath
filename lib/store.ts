@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { MAX_INTENT_CHARS } from "./config";
 import { DEFAULT_FILTERS, cleanFilters, type Filters } from "./filters";
 import { emptySession, normalizeIntent, pushTitle, startSession, truncateTo, type SessionData } from "./session";
-import type { RoundResult, Title, TitleKey, TitleSummary } from "./types";
+import { kindOf, type Kind, type RoundResult, type Title, type TitleKey, type TitleSummary } from "./types";
 
 interface SessionStore extends SessionData {
   /** Node whose details are open in the side panel. */
@@ -20,7 +20,10 @@ interface SessionStore extends SessionData {
   filters: Filters;
   /** Titles marked "Not for me": never shown again this session, and steer the profile away. */
   disliked: TitleSummary[];
+  /** Landing page mode: movies & TV, or songs. Follows the seed; kept across "Start over". */
+  mode: Kind;
 
+  setMode: (mode: Kind) => void;
   start: (seed: TitleSummary) => void;
   goDeeper: (t: TitleSummary) => void;
   jumpTo: (index: number) => void;
@@ -38,8 +41,20 @@ interface SessionStore extends SessionData {
 
 /** Strip a full Title down to the summary we keep in the path. */
 export function toSummary(t: TitleSummary): TitleSummary {
-  const { key, id, mediaType, title, year, posterPath, overview, voteAverage, voteCount, popularity } = t;
-  return { key, id, mediaType, title, year, posterPath, overview, voteAverage, voteCount, popularity };
+  const { key, id, mediaType, title, year, posterPath, overview, voteAverage, voteCount, popularity, subtitle } = t;
+  return {
+    key,
+    id,
+    mediaType,
+    title,
+    year,
+    posterPath,
+    overview,
+    voteAverage,
+    voteCount,
+    popularity,
+    ...(subtitle ? { subtitle } : {}),
+  };
 }
 
 export const useSession = create<SessionStore>()(
@@ -52,9 +67,19 @@ export const useSession = create<SessionStore>()(
       intentPending: false,
       filters: DEFAULT_FILTERS,
       disliked: [],
+      mode: "screen",
 
+      setMode: (mode) => set({ mode }),
       start: (seed) =>
-        set({ ...startSession(toSummary(seed)), selectedKey: null, chosen: null, intent: "", intentPending: true }),
+        set({
+          ...startSession(toSummary(seed)),
+          selectedKey: null,
+          chosen: null,
+          intent: "",
+          intentPending: true,
+          disliked: [],
+          mode: kindOf(seed),
+        }),
       goDeeper: (t) => set((s) => ({ ...pushTitle(s, toSummary(t)), selectedKey: null })),
       jumpTo: (index) => set((s) => ({ ...truncateTo(s, index), selectedKey: null })),
       setRound: (index, round) => set((s) => ({ rounds: { ...s.rounds, [index]: round } })),
@@ -76,7 +101,7 @@ export const useSession = create<SessionStore>()(
     {
       name: "reelpath-session",
       // Bump when RoundResult's shape changes; older saved sessions are discarded.
-      version: 6,
+      version: 7,
       migrate: () =>
         ({
           ...emptySession(),
@@ -85,6 +110,7 @@ export const useSession = create<SessionStore>()(
           intentPending: false,
           filters: DEFAULT_FILTERS,
           disliked: [],
+          mode: "screen",
         }) as unknown as SessionStore,
       storage: createJSONStorage(() => sessionStorage),
       partialize: (s) => ({
@@ -95,6 +121,7 @@ export const useSession = create<SessionStore>()(
         intentPending: s.intentPending,
         filters: s.filters,
         disliked: s.disliked,
+        mode: s.mode,
       }),
       // Rehydrated manually after mount to avoid a server/client mismatch.
       skipHydration: true,

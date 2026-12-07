@@ -49,3 +49,33 @@ export const EMBEDDING = {
 /** Autocomplete */
 export const SEARCH_MIN_CHARS = 2;
 export const SEARCH_MAX_RESULTS = 8;
+
+/** Songs mode (Deezer + Gemini listening to 30-second previews). */
+export const SONGS = {
+  deezerConcurrency: 5,
+  ttl: {
+    search: 60 * 60 * 24, // 1 day
+    track: 60 * 60 * 24 * 30, // 30 days (metadata only)
+    lists: 60 * 60 * 24 * 3, // 3 days
+    preview: 60 * 10, // 10 min (Deezer signs preview URLs for ~15)
+    analysis: 60 * 60 * 24 * 365 * 10, // forever: a recording doesn't change
+  },
+  radioLimit: 40,
+  relatedArtists: 8,
+  /** Top tracks taken from each related artist / from the center's own artist. */
+  relatedArtistTracks: 3,
+  sameArtistTracks: 6,
+  /** Pool is pre-ranked, then only this many get listened to + scored. */
+  maxScored: 24,
+  /**
+   * Clips per Gemini request; requests run in parallel. Measured Dec 2026 on
+   * gemini-3.5-flash-lite: latency grows ~linearly with clips per request
+   * (1 clip ≈ 4–8 s, 8 clips ≈ 54 s), while 8 single-clip requests in parallel
+   * finish in ≈ 11 s. So: one clip per request, several at once.
+   */
+  clipsPerRequest: 1,
+  analysisConcurrency: 8,
+  analysisTimeoutMs: 30_000,
+  /** At most this many songs by one artist per round (keeps the network about sound, not one discography). */
+  maxPerArtist: 2,
+} as const;

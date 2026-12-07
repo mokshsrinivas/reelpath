@@ -1,6 +1,7 @@
 "use client";
 
 import { useSession } from "@/lib/store";
+import { kindOf } from "@/lib/types";
 import { IntentPicker, keywordChips, useTitleDetails } from "./IntentPicker";
 import { usePopover } from "./usePopover";
 
@@ -33,6 +34,7 @@ export function IntentBar({ summary }: { summary?: string }) {
               // Re-parse the saved text once the seed's keyword chips are known.
               key={details ? "kw" : "base"}
               keywordsLoading={details === undefined}
+              kind={seedKey && kindOf(seedKey) === "song" ? "song" : "screen"}
               initial={intent}
               keywords={keywordChips(details)}
               submitLabel="Update"

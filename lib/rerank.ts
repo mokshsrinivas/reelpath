@@ -32,6 +32,7 @@ export interface RerankResult {
 /* ---------- Prompt ---------- */
 
 export function oneLine(t: Title, max: number): string {
+  if (t.mediaType === "song") return clip(songLine(t), max);
   const text = t.tagline || t.overview.split(/(?<=[.!?])\s/)[0] || t.overview;
   return clip(text.replace(/\s+/g, " ").trim(), max);
 }
@@ -41,7 +42,15 @@ export function clip(s: string, max: number): string {
 }
 
 export function label(t: Title): string {
+  if (t.mediaType === "song") return `${t.title} by ${t.subtitle ?? t.song?.artist ?? "unknown"} (${[t.year, "song"].filter(Boolean).join(", ")})`;
   return `${t.title} (${[t.year, t.mediaType === "tv" ? "TV" : "film"].filter(Boolean).join(", ")})`;
+}
+
+/** How a song sounds, in one line (from Gemini's listening notes). */
+export function songLine(t: Title): string {
+  const a = t.song?.analysis;
+  if (!a) return t.genres.length ? `${t.genres.join(", ")} (not listened to)` : "(no audio notes)";
+  return `${a.moods.slice(0, 4).join(", ")}; ~${a.tempoBpm} BPM; ${a.instruments.slice(0, 3).join(", ")}; ${a.vocals}; evokes: ${a.evokes}`;
 }
 
 export const SYSTEM_INSTRUCTION = `You are the reranking step of a movie and TV recommender.
@@ -53,6 +62,18 @@ Return:
 - "adjustment": an integer from -10 to 10 added to the candidate's current score. Most should be small (-3..3). Use large values only for clear mismatches or clear standouts the score missed. Do not raise everything.
 - "reason": at most 12 words, specific and concrete, about why it fits (or doesn't) this path. Lowercase fragments, no title names, no hype. Example: "nostalgic summer job, awkward lead, bittersweet ending".
 - "summary": one sentence, second person, about what they seem to be looking for (e.g. "You're after slow-burn crime stories about ordinary people breaking bad.").
+Use each candidate's "id" exactly as given.`;
+
+export const SONG_SYSTEM_INSTRUCTION = `You are the reranking step of a music recommender that matches songs by how they SOUND and FEEL.
+The user started from one song and kept clicking songs they liked; that ordered path (oldest first) is their taste.
+Each song comes with notes from listening to it (moods, tempo, instruments, vocals, what it evokes).
+They may also have said what they love (a sound, a feeling, a memory), and marked some songs "not for me".
+For each candidate, judge how well its sound and emotional feel fit the WHOLE path and their stated likes (recent picks matter most). Ignore fame and artist reputation.
+Push down candidates that resemble a "not for me" song in the ways it differs from the path.
+Return:
+- "adjustment": an integer from -10 to 10 added to the candidate's current score. Most should be small (-3..3). Do not raise everything.
+- "reason": at most 12 words about the sound or feeling it shares (or lacks). Lowercase fragments, no song or artist names, no hype. Example: "same hushed falsetto, wintry reverb, slow-building ache".
+- "summary": one sentence, second person, about the sound and feeling they're chasing (e.g. "You're after hushed, wintry folk that swells into something cathartic.").
 Use each candidate's "id" exactly as given.`;
 
 export function buildRerankPrompt({ path, intent, candidates, disliked = [] }: RerankInput): string {

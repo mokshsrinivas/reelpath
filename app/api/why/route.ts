@@ -2,17 +2,15 @@ import { z } from "zod";
 import { MAX_INTENT_CHARS } from "@/lib/config";
 import { errorResponse } from "@/lib/server/http";
 import { explainChoice } from "@/lib/server/llm";
-import { getTitles } from "@/lib/server/tmdb";
-import { parseTitleKey, type MediaType, type TitleKey } from "@/lib/types";
+import { getAnyTitles } from "@/lib/server/titles";
+import { TITLE_KEY_RE, type TitleKey } from "@/lib/types";
 
-const key = z.string().regex(/^(movie|tv):\d{1,10}$/) as unknown as z.ZodType<TitleKey>;
+const key = z.string().regex(TITLE_KEY_RE) as unknown as z.ZodType<TitleKey>;
 const Body = z.object({
   path: z.array(key).min(1).max(50),
   chosen: key,
   intent: z.string().max(MAX_INTENT_CHARS).default(""),
 });
-
-const ref = (k: TitleKey) => parseTitleKey(k) as { mediaType: MediaType; id: number };
 
 /** POST /api/why { path, chosen, intent } → { headline, why, threads } (503 if Gemini is unavailable) */
 export async function POST(request: Request) {
@@ -24,7 +22,7 @@ export async function POST(request: Request) {
   }
   let titles;
   try {
-    titles = await getTitles([...body.path, body.chosen].map(ref));
+    titles = await getAnyTitles([...body.path, body.chosen]);
   } catch (err) {
     return errorResponse(err);
   }

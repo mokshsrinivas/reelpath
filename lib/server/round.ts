@@ -13,14 +13,14 @@ import { DEFAULT_FILTERS, passesBasic, passesRuntime, type Filters } from "../fi
 import { RERANK_POOL, applyAdjustments, type RerankResult } from "../rerank";
 import { listStrength, scoreRound, selectRound, type NegativeSignal, type RelatedLists, type RoundInputs, type Scored } from "../scoring";
 import { normalizeIntent, roundSig } from "../session";
-import type { MediaType, RoundResult, ScoredTitle, Title, TitleKey, TitleSummary } from "../types";
-import { parseTitleKey } from "../types";
+import type { RoundResult, ScoredTitle, ScreenType, Title, TitleKey, TitleSummary } from "../types";
+import { parseScreenKey } from "../types";
 import { embedIntent, embedTitles } from "./embeddings";
 import { rerank } from "./llm";
 import { discoverByKeywords, getRelated, getTitles } from "./tmdb";
 
-type Ref = { mediaType: MediaType; id: number };
-const ref = (k: TitleKey) => parseTitleKey(k) as Ref;
+type Ref = { mediaType: ScreenType; id: number };
+const ref = (k: TitleKey) => parseScreenKey(k) as Ref;
 
 export interface RoundRequest {
   path: TitleKey[];
@@ -77,7 +77,7 @@ export async function buildRound({
   const overlap = new Map<TitleKey, number>();
   if (pool.length < DISCOVER_MIN_POOL) {
     const sources = pathTitles.slice(-POOL_SOURCE_TITLES);
-    const types = filters.type === "all" ? [...new Set(sources.map((t) => t.mediaType))] : [filters.type];
+    const types = filters.type === "all" ? [...new Set(sources.map((t) => t.mediaType as ScreenType))] : [filters.type];
     const found = (
       await Promise.all(
         sources.flatMap((t) => types.map((type) => discoverByKeywords(type, t.keywordIds, filters).catch(() => []))),
