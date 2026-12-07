@@ -2,7 +2,7 @@
  * Pure functions that turn raw TMDB JSON into our internal types.
  * Kept free of I/O so they are easy to unit test.
  */
-import type { MediaType, Provider, Title, TitleSummary, WatchProviders } from "./types";
+import type { MediaType, Provider, Title, TitleSummary, Trailer, WatchProviders } from "./types";
 import { makeTitleKey } from "./types";
 
 /* ---------- Raw TMDB shapes (only the fields we use) ---------- */
@@ -27,6 +27,16 @@ interface RawProvider {
   provider_name: string;
   logo_path: string | null;
   display_priority?: number;
+}
+
+export interface RawVideo {
+  key: string;
+  site?: string;
+  type?: string;
+  official?: boolean;
+  iso_639_1?: string;
+  name?: string;
+  published_at?: string;
 }
 
 interface RawRegionProviders {
@@ -54,6 +64,7 @@ export interface RawDetails extends RawListItem {
     crew?: { name: string; job?: string }[];
   };
   "watch/providers"?: { results?: Record<string, RawRegionProviders> };
+  videos?: { results?: RawVideo[] };
 }
 
 /* ---------- Normalizers ---------- */
@@ -129,6 +140,30 @@ export function normalizeProviders(
   };
 }
 
+/**
+ * Best YouTube trailer: Trailer > Teaser (clips and featurettes never), official,
+ * English, "Official Trailer" in the name, not called a teaser, and not a re-release spot. Ties go to the
+ * earliest upload, i.e. the original release trailer (season 1 for TV).
+ */
+export function pickTrailer(videos: RawVideo[] | undefined): Trailer | null {
+  const scored = (videos ?? [])
+    .filter((v) => v.site === "YouTube" && v.key && (v.type === "Trailer" || v.type === "Teaser"))
+    .map((v) => {
+      const name = v.name ?? "";
+      const score =
+        (v.type === "Trailer" ? 4 : 0) +
+        (v.official ? 2 : 0) +
+        (!v.iso_639_1 || v.iso_639_1 === "en" ? 1 : 0) +
+        (/official trailer/i.test(name) ? 1 : 0) -
+        (/teaser|spot/i.test(name) ? 1 : 0) -
+        (/anniversary|re-?release|4k|remaster|imax/i.test(name) ? 2 : 0);
+      return { v, score };
+    })
+    .sort((a, b) => b.score - a.score || (a.v.published_at ?? "").localeCompare(b.v.published_at ?? ""));
+  const best = scored[0]?.v;
+  return best ? { youtubeKey: best.key, name: best.name ?? "Trailer" } : null;
+}
+
 export function normalizeDetails(raw: RawDetails, mediaType: MediaType, region: string): Title {
   const summary = normalizeSummary(raw, mediaType);
 
@@ -164,5 +199,6 @@ export function normalizeDetails(raw: RawDetails, mediaType: MediaType, region: 
     tagline: raw.tagline || null,
     backdropPath: raw.backdrop_path ?? null,
     providers: normalizeProviders(raw["watch/providers"], region),
+    trailer: pickTrailer(raw.videos?.results),
   };
 }

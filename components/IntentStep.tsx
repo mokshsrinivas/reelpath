@@ -3,6 +3,7 @@
 import { posterUrl } from "@/lib/images";
 import { useSession } from "@/lib/store";
 import { IntentPicker, keywordChips, useTitleDetails } from "./IntentPicker";
+import { WatchlistNavButton } from "./Watchlist";
 
 /** After picking a seed: "What do you love about it?" Optional; shapes every later round. */
 export function IntentStep() {
@@ -15,6 +16,9 @@ export function IntentStep() {
   if (!seed) return null;
   return (
     <main className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto px-5 pt-[10vh] pb-12">
+      <div className="fixed top-3 right-3 z-10">
+        <WatchlistNavButton />
+      </div>
       <button
         type="button"
         onClick={reset}

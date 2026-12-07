@@ -203,6 +203,18 @@ Measured on The Matrix: disliking Terminator 2 drops The Terminator from 82 to 4
 lifts Cloud Atlas 73 → 86 and eXistenZ 67 → 76, and Gemini nudges RoboCop down; round confidence 76 → 74.
 Disliking Mad Max: Fury Road barely moves the rest, because it's less like the other candidates.
 
+## Trailers and watchlist
+
+- **Trailer:** the TMDB details call also appends `videos`; the best YouTube trailer is picked (Trailer over Teaser,
+  official, English, not a re-release or anniversary spot, not titled "teaser", earliest upload wins ties, so you
+  get the original release trailer or season 1 for TV). "Trailer" in the side panel, Watch-this screen and
+  watchlist opens it in a modal using YouTube's privacy-enhanced `youtube-nocookie.com` embed. Titles TMDB has no
+  trailer for show no button.
+- **Watchlist:** "Watchlist" in the side panel or Watch-this screen saves a title (with Gemini's reason, if any) to
+  `localStorage`, so it survives across sessions on this device. The bookmark button in the header (also on the
+  landing page) opens a drawer with each saved title's trailer, **Explore from here** (starts a new path from it)
+  and Remove.
+
 ## Filters
 
 Movies / TV / both, max runtime (movies only, since TV runtimes are per episode), and a release-year range, from

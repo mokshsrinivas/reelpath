@@ -31,6 +31,7 @@ const title = (key: string, name: string, extra: Partial<Title> = {}): Title => 
   tagline: null,
   backdropPath: null,
   providers: null,
+  trailer: null,
   ...extra,
 });
 

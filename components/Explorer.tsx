@@ -10,6 +10,7 @@ import { Breadcrumb } from "./Breadcrumb";
 import { FilterMenu } from "./FilterMenu";
 import { GraphSkeleton } from "./GraphSkeleton";
 import { IntentBar } from "./IntentBar";
+import { WatchlistNavButton } from "./Watchlist";
 import { SidePanel } from "./SidePanel";
 import { Sparkline } from "./Sparkline";
 
@@ -121,6 +122,7 @@ export function Explorer() {
         <Breadcrumb path={path} onJump={jumpTo} />
         <Sparkline values={trend.map((t) => t.value)} labels={trend.map((t) => t.label)} />
         <FilterMenu />
+        <WatchlistNavButton />
         <button
           type="button"
           onClick={reset}

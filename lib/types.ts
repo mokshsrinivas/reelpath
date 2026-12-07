@@ -54,6 +54,13 @@ export interface Title extends TitleSummary {
   tagline: string | null;
   backdropPath: string | null;
   providers: WatchProviders | null;
+  /** Best YouTube trailer from TMDB, if any. */
+  trailer: Trailer | null;
+}
+
+export interface Trailer {
+  youtubeKey: string;
+  name: string;
 }
 
 /** A candidate in a round, with its confidence score. */

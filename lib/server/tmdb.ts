@@ -89,7 +89,7 @@ export async function searchTitles(query: string): Promise<TitleSummary[]> {
 export async function getTitle(mediaType: MediaType, id: number): Promise<Title> {
   const raw = await tmdbGet<RawDetails>(
     `/${mediaType}/${id}`,
-    { language: "en-US", append_to_response: "keywords,credits,watch/providers" },
+    { language: "en-US", append_to_response: "keywords,credits,watch/providers,videos" },
     TTL.details,
   );
   return normalizeDetails(raw, mediaType, WATCH_REGION);

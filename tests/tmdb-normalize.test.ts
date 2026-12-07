@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDetails, normalizeSearchResults, rankSearchResults } from "@/lib/tmdb-normalize";
+import { normalizeDetails, normalizeSearchResults, pickTrailer, rankSearchResults, type RawVideo } from "@/lib/tmdb-normalize";
 import { parseTitleKey } from "@/lib/types";
 
 describe("parseTitleKey", () => {
@@ -107,6 +107,42 @@ describe("normalizeDetails", () => {
     expect(t.runtime).toBe(47);
     expect(t.seasonCount).toBe(5);
     expect(t.providers).toBeNull();
+  });
+});
+
+describe("pickTrailer", () => {
+  const v = (name: string, extra: Partial<RawVideo> = {}): RawVideo => ({
+    key: name.replace(/\W/g, ""),
+    name,
+    site: "YouTube",
+    type: "Trailer",
+    official: true,
+    iso_639_1: "en",
+    published_at: "2020-01-01",
+    ...extra,
+  });
+
+  it("prefers the original official trailer over clips, teasers and re-release spots", () => {
+    const t = pickTrailer([
+      v("Rescuing Morpheus Clip", { type: "Clip" }),
+      v("How it was made", { type: "Featurette" }),
+      v("Anniversary Spot", { type: "Teaser" }),
+      v("Official 25th Anniversary Trailer", { published_at: "2024-09-17" }),
+      v("Official Trailer", { published_at: "2014-05-01" }),
+      v("Official Trailer 2", { published_at: "2015-05-01" }),
+    ]);
+    expect(t).toEqual({ youtubeKey: "OfficialTrailer", name: "Official Trailer" });
+  });
+
+  it("prefers a full trailer over an earlier one named 'Teaser Trailer'", () => {
+    const t = pickTrailer([v("Teaser Trailer", { published_at: "2013-12-14" }), v("Trailer", { published_at: "2014-05-16" })]);
+    expect(t?.name).toBe("Trailer");
+  });
+
+  it("falls back to a teaser, ignores non-YouTube, and returns null when nothing fits", () => {
+    expect(pickTrailer([v("Teaser", { type: "Teaser" }), v("Vimeo", { site: "Vimeo" })])?.name).toBe("Teaser");
+    expect(pickTrailer([v("Clip", { type: "Clip" })])).toBeNull();
+    expect(pickTrailer(undefined)).toBeNull();
   });
 });
 

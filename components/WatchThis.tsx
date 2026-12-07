@@ -7,6 +7,8 @@ import type { Title, TitleSummary } from "@/lib/types";
 import type { WhyResult } from "@/lib/why";
 import { MediaBadge } from "./MediaBadge";
 import { Providers } from "./TitleDetails";
+import { TrailerButton } from "./Trailer";
+import { SaveButton, WatchlistNavButton } from "./Watchlist";
 
 type Why = { state: "loading" } | { state: "ok"; data: WhyResult } | { state: "fallback" };
 
@@ -40,6 +42,9 @@ export function WatchThis({
 
   return (
     <main className="relative min-h-0 flex-1 overflow-y-auto">
+      <div className="fixed top-3 right-3 z-10">
+        <WatchlistNavButton />
+      </div>
       {backdrop && (
         <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
           <img src={backdrop} alt="" className="size-full object-cover opacity-20 blur-md" />
@@ -73,6 +78,11 @@ export function WatchThis({
                 </span>
               )}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <TrailerButton titleKey={title.key} title={title.title} trailer={title.trailer} />
+            <SaveButton title={title} />
           </div>
 
           <section className="rounded-2xl border border-border/80 bg-surface/70 p-5 backdrop-blur">

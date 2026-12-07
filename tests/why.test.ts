@@ -25,6 +25,7 @@ const t = (title: string, overview = "A story."): Title => ({
   tagline: null,
   backdropPath: null,
   providers: null,
+  trailer: null,
 });
 
 describe("why it fits", () => {
