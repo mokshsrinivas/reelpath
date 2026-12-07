@@ -27,6 +27,8 @@ npm run dev                  # http://localhost:3000
 
 Songs use Deezer's public API, which needs no key.
 
+Optional, recommended for deploys: `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` for a permanent cache (see below).
+
 Optional overrides: `GEMINI_EMBED_MODEL` (default `gemini-embedding-2`), `GEMINI_CHAT_MODEL` (default
 `gemini-3.5-flash-lite`).
 
@@ -64,7 +66,8 @@ lib/
   filters.ts                 pure filter logic: type / max runtime / year range (unit tested)
   server/llm.ts              Gemini Interactions API call for the rerank, cached by prompt hash
   fingerprint.ts / vectors.ts  title text for embedding; vector math
-  server/cache.ts            better-sqlite3 key/value cache at .cache/reelpath.sqlite (/tmp on Vercel)
+  server/cache.ts            two-tier cache: local better-sqlite3 (.cache/reelpath.sqlite, /tmp on Vercel)
+                             + Turso (libSQL) when configured, permanent and shared
   songs.ts                   pure song helpers: Deezer → Title, listening-notes schema/validation, fingerprint,
                              listening-notes similarity, popularity prior (unit tested)
   server/deezer.ts           Deezer client (search, track, artist radio/related/top, previews), cached
@@ -86,7 +89,25 @@ deployed on Vercel instead:
 2. Under **Environment Variables**, add `TMDB_API_KEY` and `GEMINI_API_KEY`.
 3. Deploy. Every push to `main` redeploys automatically.
 
-On Vercel the SQLite cache lives in `/tmp`, so it's per-instance and resets on cold starts.
+On Vercel the local SQLite cache lives in `/tmp`, so it's per-instance and resets on cold starts. Add a
+**Turso** database (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`) to make the cache permanent and shared.
+
+### Permanent cache (Turso)
+
+Every TMDB/Deezer response, Gemini result (rerank, "why it fits", song listening notes) and embedding is cached.
+Without Turso, a Vercel cold start forgets all of it and pays again, which is what burns through Gemini's free-tier
+daily limits. With Turso:
+
+- **Reads:** local SQLite first (fast), then Turso; a Turso hit is copied down to local.
+- **Writes:** local and Turso. Entries that live under an hour (Deezer's signed preview URLs) stay local only.
+- **Shared:** local dev and all Vercel instances use the same database, so a song listened to anywhere is
+  listened to once, ever. Expired rows are cleared now and then.
+- **Best effort:** if Turso is unreachable, the app keeps working on the local cache, logs a warning, and retries
+  Turso after a minute.
+
+Setup: create a database at [app.turso.tech](https://app.turso.tech) (the free plan is plenty), copy its URL
+(`libsql://…turso.io`) and create a database token. Add both to `.env.local` and to Vercel's environment variables.
+Tables are created automatically on first use. Restart `npm run dev` after adding them.
 
 ## How the scoring works
 

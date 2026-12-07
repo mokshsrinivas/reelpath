@@ -276,8 +276,9 @@ async function tryEmbeddings(
   try {
     if (steps.some((s) => !s.some((t) => t.song?.analysis))) return undefined;
     // Skipped songs were candidates before, so their notes are cached; unheard ones are just left out.
-    const negNotes = negatives.flatMap((n) => {
-      const a = cachedAnalysis(idOf(n.key));
+    const negAnalyses = await Promise.all(negatives.map((n) => cachedAnalysis(idOf(n.key))));
+    const negNotes = negatives.flatMap((n, i) => {
+      const a = negAnalyses[i];
       return a ? [{ ...n, text: songFingerprint(a) }] : [];
     });
     const [vecs, negVecs, intentVec] = await Promise.all([

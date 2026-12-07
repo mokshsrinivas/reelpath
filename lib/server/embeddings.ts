@@ -72,13 +72,13 @@ async function embedBatch(m: string, texts: string[]): Promise<Float32Array[]> {
 export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   const m = model();
   const keys = texts.map((t) => cacheKey(m, t));
-  const cached = vectorsGet([...new Set(keys)]);
+  const cached = await vectorsGet([...new Set(keys)]);
   const missing = [...new Map(texts.map((t, i) => [keys[i], t])).entries()].filter(([k]) => !cached.has(k));
   for (let i = 0; i < missing.length; i += BATCH_SIZE) {
     const chunk = missing.slice(i, i + BATCH_SIZE);
     const vecs = await embedBatch(m, chunk.map(([, t]) => t));
     const entries: [string, Float32Array][] = chunk.map(([k], j) => [k, vecs[j]]);
-    vectorsSet(entries);
+    await vectorsSet(entries);
     for (const [k, v] of entries) cached.set(k, v);
   }
   return keys.map((k) => cached.get(k)!);

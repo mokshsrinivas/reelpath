@@ -27,7 +27,8 @@ const analysisKey = (id: number) => `songaudio:v1:${chatModel()}:${id}`;
 const analysisLimit = pLimit(SONGS.analysisConcurrency);
 
 /** Listening notes already on file (never triggers a new listen). */
-export const cachedAnalysis = (id: number): SongAnalysis | null => cacheGet<SongAnalysis>(analysisKey(id)) ?? null;
+export const cachedAnalysis = async (id: number): Promise<SongAnalysis | null> =>
+  (await cacheGet<SongAnalysis>(analysisKey(id))) ?? null;
 
 /** Song ids being listened to right now, so concurrent rounds never pay twice. */
 const inflight = new Map<number, Promise<SongAnalysis | null>>();
@@ -57,7 +58,8 @@ export async function getSongs(ids: number[], { listen = true }: { listen?: bool
     Promise.all(tracks.map((t) => (t.album?.id ? albumGenres(t.album.id) : Promise.resolve([])))),
     listen ? analyzeTracks(tracks) : Promise.resolve(new Map<number, SongAnalysis | null>()),
   ]);
-  return tracks.map((t, i) => normalizeTrack(t, genres[i], analyses.get(t.id) ?? cacheGet<SongAnalysis>(analysisKey(t.id)) ?? null));
+  const notes = await Promise.all(tracks.map(async (t) => analyses.get(t.id) ?? (await cachedAnalysis(t.id))));
+  return tracks.map((t, i) => normalizeTrack(t, genres[i], notes[i]));
 }
 
 export async function getSong(id: number): Promise<Title> {
@@ -71,9 +73,10 @@ export async function analyzeTracks(tracks: RawDeezerTrack[]): Promise<Map<numbe
   const out = new Map<number, SongAnalysis | null>();
   const todo: RawDeezerTrack[] = [];
   const waiting: Promise<void>[] = [];
-  for (const t of tracks) {
-    if (out.has(t.id)) continue;
-    const hit = cacheGet<SongAnalysis>(analysisKey(t.id));
+  const hits = await Promise.all(tracks.map((t) => cachedAnalysis(t.id)));
+  for (const [i, t] of tracks.entries()) {
+    if (out.has(t.id) || todo.includes(t)) continue;
+    const hit = hits[i];
     if (hit) out.set(t.id, hit);
     else if (inflight.has(t.id)) waiting.push(inflight.get(t.id)!.then((a) => void out.set(t.id, a)));
     else if (!t.preview) out.set(t.id, null);
@@ -124,13 +127,14 @@ async function analyzeBatch(batch: RawDeezerTrack[]): Promise<(SongAnalysis | nu
     });
     const parsed = parseAnalysisResponse(raw, present.length);
     const byId = new Map<number, SongAnalysis>();
-    present.forEach(({ t }, i) => {
-      const a = parsed.get(i);
-      if (a) {
+    await Promise.all(
+      present.map(({ t }, i) => {
+        const a = parsed.get(i);
+        if (!a) return;
         byId.set(t.id, a);
-        cacheSet(analysisKey(t.id), a, SONGS.ttl.analysis);
-      }
-    });
+        return cacheSet(analysisKey(t.id), a, SONGS.ttl.analysis);
+      }),
+    );
     return batch.map((t) => byId.get(t.id) ?? null);
   } catch (err) {
     console.warn(`[songs] Gemini couldn't listen to ${batch.length} clip(s): ${err instanceof Error ? err.message : err}`);
