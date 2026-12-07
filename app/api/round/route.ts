@@ -20,6 +20,8 @@ const Body = z.object({
   filters: FiltersSchema,
   /** Titles marked "Not for me". */
   disliked: z.array(key).max(200).default([]),
+  /** Songs: the first `seedCount` path entries are a starting playlist. */
+  seedCount: z.number().int().min(1).max(50).default(1),
 });
 
 /** POST /api/round { path: ["movie:603", …] or ["song:75812668", …], exclude, negatives, intent } → RoundResult */

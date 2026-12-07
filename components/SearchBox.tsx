@@ -15,10 +15,15 @@ export function SearchBox({
   onSelect,
   autoFocus,
   kind = "screen",
+  onAdd,
+  added,
 }: {
   onSelect: (t: TitleSummary) => void;
   autoFocus?: boolean;
   kind?: Kind;
+  /** Songs: "+" on each result adds it to the playlist being built. */
+  onAdd?: (t: TitleSummary) => void;
+  added?: Set<string>;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TitleSummary[]>([]);
@@ -155,9 +160,10 @@ export function SearchBox({
                     </div>
                   </div>
                   {t.mediaType === "song" && (
-                    // Preview before picking; mousedown is stopped so the row isn't chosen.
-                    <span onMouseDown={(e) => e.stopPropagation()}>
+                    // Preview / add before picking; mousedown is stopped so the row isn't chosen.
+                    <span onMouseDown={(e) => e.stopPropagation()} className="flex shrink-0 items-center gap-1.5">
                       <PlayButton song={t} variant="round" size={32} />
+                      {onAdd && <AddButton on={!!added?.has(t.key)} title={t.title} onClick={() => onAdd(t)} />}
                     </span>
                   )}
                 </li>
@@ -167,6 +173,28 @@ export function SearchBox({
         </div>
       )}
     </div>
+  );
+}
+
+function AddButton({ on, title, onClick }: { on: boolean; title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={on}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      aria-label={on ? `${title} is in your playlist` : `Add ${title} to your playlist`}
+      title={on ? "In your playlist" : "Add to playlist"}
+      className={`grid size-8 shrink-0 place-items-center rounded-full transition ${
+        on ? "bg-accent-2/15 text-accent-2" : "bg-surface-2/90 text-foreground hover:bg-accent hover:text-white"
+      }`}
+    >
+      <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2}>
+        {on ? <path d="m3.5 8.5 3 3 6-7" strokeLinecap="round" strokeLinejoin="round" /> : <path d="M8 3v10M3 8h10" strokeLinecap="round" />}
+      </svg>
+    </button>
   );
 }
 

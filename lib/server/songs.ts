@@ -111,10 +111,15 @@ async function analyzeBatch(batch: RawDeezerTrack[]): Promise<(SongAnalysis | nu
       ...present.map(({ clip }) => ({ type: "audio" as const, data: clip.toString("base64"), mime_type: "audio/mp3" })),
     ];
     const call = () => generateJson(ANALYSIS_SYSTEM_INSTRUCTION, input, ANALYSIS_JSON_SCHEMA, SONGS.analysisTimeoutMs);
-    // "High demand" (503) and rate limits (429) are usually momentary: retry once.
+    // "High demand" (503) and per-minute limits (429 "retry in 7s") are momentary: retry once.
+    // A daily limit says "retry in 4h…": give up and keep the song unheard for now.
     const raw = await call().catch(async (err: unknown) => {
-      if (!/Gemini (429|503)/.test(String(err))) throw err;
-      await new Promise((r) => setTimeout(r, 1500 + Math.random() * 1500));
+      const msg = String(err);
+      if (!/Gemini (429|503)/.test(msg)) throw err;
+      const hint = /retry in ([\d.]+)s/i.exec(msg);
+      const waitMs = hint ? Number(hint[1]) * 1000 + 500 : 1500 + Math.random() * 1500;
+      if (/retry in \d+h/i.test(msg) || waitMs > 25_000) throw err;
+      await new Promise((r) => setTimeout(r, waitMs));
       return call();
     });
     const parsed = parseAnalysisResponse(raw, present.length);

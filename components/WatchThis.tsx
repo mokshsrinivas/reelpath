@@ -18,6 +18,7 @@ type Why = { state: "loading" } | { state: "ok"; data: WhyResult } | { state: "f
 export function WatchThis({
   title,
   path,
+  seedCount = 1,
   intent,
   summary,
   onBack,
@@ -25,6 +26,8 @@ export function WatchThis({
 }: {
   title: Title & { score?: number; reason?: string };
   path: TitleSummary[];
+  /** The first `seedCount` path entries are a starting playlist. */
+  seedCount?: number;
   intent: string;
   summary?: string;
   onBack: () => void;
@@ -32,7 +35,13 @@ export function WatchThis({
 }) {
   const poster = posterUrl(title.posterPath, "w500");
   const backdrop = backdropUrl(title.backdropPath, "w1280");
-  const why = useWhy(title.key, path, intent);
+  const why = useWhy(title.key, path, intent, seedCount);
+  // "How you got here": a starting playlist is one step.
+  const steps: { key: string; title: string }[] = [
+    ...(seedCount > 1 ? [{ key: "playlist", title: `Your playlist (${seedCount} songs)` }] : []),
+    ...path.slice(seedCount > 1 ? seedCount : 0),
+    title,
+  ];
   const byTitle = new Map(path.map((p) => [p.title, p]));
   const song = title.mediaType === "song";
 
@@ -159,10 +168,10 @@ export function WatchThis({
             <div>
               <div className="mb-2 text-xs text-muted">How you got here</div>
               <ol className="flex flex-wrap items-center gap-1.5 text-xs">
-                {[...path, title].map((p, i) => (
+                {steps.map((p, i) => (
                   <li key={p.key} className="flex items-center gap-1.5">
                     {i > 0 && <span className="text-muted/60">→</span>}
-                    <span className={i === path.length ? "font-medium text-accent-2" : "text-foreground/80"}>{p.title}</span>
+                    <span className={i === steps.length - 1 ? "font-medium text-accent-2" : "text-foreground/80"}>{p.title}</span>
                   </li>
                 ))}
               </ol>
@@ -192,9 +201,9 @@ export function WatchThis({
 }
 
 /** Ask Gemini (via /api/why) how the pick connects to the path; fall back quietly. */
-function useWhy(chosen: string, path: TitleSummary[], intent: string): Why {
+function useWhy(chosen: string, path: TitleSummary[], intent: string, seedCount: number): Why {
   const pathKeys = path.map((p) => p.key).join(",");
-  const reqKey = `${pathKeys}>${chosen}|${intent}`;
+  const reqKey = `${pathKeys}>${chosen}|${intent}|${seedCount}`;
   const [result, setResult] = useState<{ key: string; why: Why } | null>(null);
 
   useEffect(() => {
@@ -203,7 +212,7 @@ function useWhy(chosen: string, path: TitleSummary[], intent: string): Why {
     fetch("/api/why", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path: pathKeys.split(","), chosen, intent }),
+      body: JSON.stringify({ path: pathKeys.split(","), chosen, intent, seedCount }),
       signal: ctrl.signal,
     })
       .then(async (res) => {
@@ -214,7 +223,7 @@ function useWhy(chosen: string, path: TitleSummary[], intent: string): Why {
         if (!ctrl.signal.aborted) setResult({ key: reqKey, why: { state: "fallback" } });
       });
     return () => ctrl.abort();
-  }, [reqKey, pathKeys, chosen, intent]);
+  }, [reqKey, pathKeys, chosen, intent, seedCount]);
 
   if (!pathKeys) return { state: "fallback" };
   return result?.key === reqKey ? result.why : { state: "loading" };

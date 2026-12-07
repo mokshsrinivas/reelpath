@@ -18,6 +18,8 @@ interface GNode {
   mediaType: MediaType;
   subtitle?: string;
   poster: string | null;
+  /** A starting playlist's covers, drawn as a 2×2 mosaic (center only). */
+  mosaic?: string[];
   score: number | null; // null for the center
   r: number;
   wildcard: boolean;
@@ -101,7 +103,13 @@ function paintBody(
   ctx.fill();
   ctx.clip();
   const img = node.poster ? getImage(node.poster) : null;
-  if (img?.complete && img.naturalWidth > 0) {
+  if (node.mosaic && node.mosaic.length > 1) {
+    const tiles = [0, 1, 2, 3].map((i) => getImage(node.mosaic![i % node.mosaic!.length]));
+    tiles.forEach((t, i) => {
+      if (!t.complete || t.naturalWidth === 0) return;
+      ctx.drawImage(t, x - r + (i % 2) * r, y - r + Math.floor(i / 2) * r, r, r);
+    });
+  } else if (img?.complete && img.naturalWidth > 0) {
     const w = r * 2;
     if (node.mediaType === "song") {
       // Album covers are square: fill the circle.
@@ -227,6 +235,7 @@ export default function NetworkGraph({
       mediaType: c.mediaType,
       subtitle: c.subtitle,
       poster: posterUrl(c.posterPath, "w342"),
+      ...(round.playlist ? { mosaic: round.playlist.flatMap((p) => posterUrl(p.posterPath, "w185") ?? []) } : {}),
       score: null,
       r: CENTER_R,
       wildcard: false,

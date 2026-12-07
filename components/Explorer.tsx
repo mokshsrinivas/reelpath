@@ -24,6 +24,7 @@ export function Explorer() {
   const intent = useSession((s) => s.intent);
   const filters = useSession((s) => s.filters);
   const disliked = useSession((s) => s.disliked);
+  const seedCount = useSession((s) => s.seedCount ?? 1);
   const { setRound, select, goDeeper, jumpTo, choose, reset } = useSession.getState();
 
   const index = path.length - 1;
@@ -34,12 +35,13 @@ export function Explorer() {
     intent,
     songs ? DEFAULT_FILTERS : filters,
     disliked.map((d) => d.key),
+    seedCount,
   );
   const round: RoundResult | null = rounds[index]?.pathSig === sig ? rounds[index] : null;
   // While the round loads, keep something on screen: this step's stale round (likes or
   // filters changed) dimmed, or the previous step's round with the picked node gliding in.
   const stale = !round ? rounds[index] ?? null : null;
-  const previous = !round && !stale && index > 0 ? rounds[index - 1] ?? null : null;
+  const previous = !round && !stale && index > seedCount - 1 ? rounds[index - 1] ?? null : null;
   const leavingTo = previous?.candidates.some((c) => c.key === path[index].key) ? path[index].key : null;
 
   const [error, setError] = useState<{ sig: string; message: string; offline?: boolean } | null>(null);
@@ -69,6 +71,7 @@ export function Explorer() {
         intent: state.intent,
         filters: kindOf(state.path[0]) === "song" ? DEFAULT_FILTERS : state.filters,
         disliked: state.disliked.map((d) => d.key),
+        seedCount: state.seedCount ?? 1,
       }),
       signal: ctrl.signal,
     })
@@ -102,7 +105,7 @@ export function Explorer() {
   );
 
   // Mean top-match score per round along the current path, for the sparkline.
-  const trend = confidenceTrend({ path, rounds });
+  const trend = confidenceTrend({ path, rounds, seedCount });
   const selected =
     shown && selectedKey
       ? selectedKey === shown.center.key
@@ -121,7 +124,7 @@ export function Explorer() {
           Reelpath
         </button>
         <span className="hidden h-5 w-px shrink-0 bg-border sm:block" />
-        <Breadcrumb path={path} onJump={jumpTo} />
+        <Breadcrumb path={path} seedCount={seedCount} onJump={jumpTo} />
         <Sparkline values={trend.map((t) => t.value)} labels={trend.map((t) => t.label)} />
         {!songs && <FilterMenu />}
         <WatchlistNavButton />
@@ -164,7 +167,8 @@ export function Explorer() {
                 "Re-scoring for your changes…"
               ) : songs ? (
                 <span>
-                  Listening to songs around <span className="text-foreground">{path[index]?.title}</span>…{" "}
+                  Listening to songs around{" "}
+                  <span className="text-foreground">{index === seedCount - 1 && seedCount > 1 ? "your playlist" : path[index]?.title}</span>…{" "}
                   <span className="text-muted/70">(new songs take a few seconds each)</span>
                 </span>
               ) : (
@@ -192,7 +196,7 @@ export function Explorer() {
                 >
                   Try again
                 </button>
-                {index > 0 && (
+                {index > seedCount - 1 && (
                   <button
                     type="button"
                     onClick={() => jumpTo(index - 1)}
@@ -271,6 +275,7 @@ export function Explorer() {
             key={selected.key}
             title={selected}
             isCenter={selected.key === round.center.key}
+            playlist={selected.key === round.center.key ? round.playlist : undefined}
             onClose={() => select(null)}
             onDeeper={() => goDeeper(selected)}
             onWatch={() => choose(selected)}

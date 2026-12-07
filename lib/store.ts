@@ -2,9 +2,17 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { MAX_INTENT_CHARS } from "./config";
+import { MAX_INTENT_CHARS, MAX_PLAYLIST } from "./config";
 import { DEFAULT_FILTERS, cleanFilters, type Filters } from "./filters";
-import { emptySession, normalizeIntent, pushTitle, startSession, truncateTo, type SessionData } from "./session";
+import {
+  emptySession,
+  normalizeIntent,
+  pushTitle,
+  startPlaylist,
+  startSession,
+  truncateTo,
+  type SessionData,
+} from "./session";
 import { kindOf, type Kind, type RoundResult, type Title, type TitleKey, type TitleSummary } from "./types";
 
 interface SessionStore extends SessionData {
@@ -22,9 +30,16 @@ interface SessionStore extends SessionData {
   disliked: TitleSummary[];
   /** Landing page mode: movies & TV, or songs. Follows the seed; kept across "Start over". */
   mode: Kind;
+  /** Songs mode: the playlist being built on the landing page (not yet started). */
+  draft: TitleSummary[];
 
   setMode: (mode: Kind) => void;
   start: (seed: TitleSummary) => void;
+  /** Start from several songs at once (the draft playlist). */
+  startFromPlaylist: (songs: TitleSummary[]) => void;
+  addToDraft: (t: TitleSummary) => void;
+  removeFromDraft: (key: TitleKey) => void;
+  clearDraft: () => void;
   goDeeper: (t: TitleSummary) => void;
   jumpTo: (index: number) => void;
   setRound: (index: number, round: RoundResult) => void;
@@ -68,8 +83,27 @@ export const useSession = create<SessionStore>()(
       filters: DEFAULT_FILTERS,
       disliked: [],
       mode: "screen",
+      draft: [],
 
       setMode: (mode) => set({ mode }),
+      startFromPlaylist: (songs) =>
+        set({
+          ...(songs.length === 1 ? startSession(toSummary(songs[0])) : startPlaylist(songs.map(toSummary))),
+          selectedKey: null,
+          chosen: null,
+          intent: "",
+          intentPending: true,
+          disliked: [],
+          mode: "song",
+        }),
+      addToDraft: (t) =>
+        set((s) =>
+          s.draft.some((d) => d.key === t.key) || s.draft.length >= MAX_PLAYLIST
+            ? s
+            : { draft: [...s.draft, toSummary(t)] },
+        ),
+      removeFromDraft: (key) => set((s) => ({ draft: s.draft.filter((d) => d.key !== key) })),
+      clearDraft: () => set({ draft: [] }),
       start: (seed) =>
         set({
           ...startSession(toSummary(seed)),
@@ -101,7 +135,7 @@ export const useSession = create<SessionStore>()(
     {
       name: "reelpath-session",
       // Bump when RoundResult's shape changes; older saved sessions are discarded.
-      version: 7,
+      version: 8,
       migrate: () =>
         ({
           ...emptySession(),
@@ -111,6 +145,8 @@ export const useSession = create<SessionStore>()(
           filters: DEFAULT_FILTERS,
           disliked: [],
           mode: "screen",
+          draft: [],
+          seedCount: 1,
         }) as unknown as SessionStore,
       storage: createJSONStorage(() => sessionStorage),
       partialize: (s) => ({
@@ -122,6 +158,8 @@ export const useSession = create<SessionStore>()(
         filters: s.filters,
         disliked: s.disliked,
         mode: s.mode,
+        draft: s.draft,
+        seedCount: s.seedCount,
       }),
       // Rehydrated manually after mount to avoid a server/client mismatch.
       skipHydration: true,

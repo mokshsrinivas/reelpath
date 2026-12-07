@@ -6,8 +6,13 @@ import { DEFAULT_FILTERS, filterSig, type Filters } from "./filters";
 import type { RoundResult, TitleKey, TitleSummary } from "./types";
 
 export interface SessionData {
-  /** Clicked titles, seed first. The last one is the current center. */
+  /**
+   * Clicked titles, seed first. The last one is the current center. A session that starts
+   * from a playlist has its songs first (see `seedCount`); together they are one starting point.
+   */
   path: TitleSummary[];
+  /** How many path entries are the starting seed: 1 normally, the playlist's size for a playlist. */
+  seedCount?: number;
   /** rounds[i] = the network shown while path[i] was the center. */
   rounds: Record<number, RoundResult>;
 }
@@ -22,22 +27,33 @@ export function roundSig(
   intent = "",
   filters: Filters = DEFAULT_FILTERS,
   disliked: TitleKey[] = [],
+  seedCount = 1,
 ): string {
   const i = normalizeIntent(intent).toLowerCase();
   const f = filterSig(filters);
   const x = [...new Set(disliked)].sort().join(",");
-  return path.join(",") + (i ? `|${i}` : "") + (f ? `|f=${f}` : "") + (x ? `|x=${x}` : "");
+  const p = seedCount > 1 ? `|p=${seedCount}` : "";
+  return path.join(",") + p + (i ? `|${i}` : "") + (f ? `|f=${f}` : "") + (x ? `|x=${x}` : "");
 }
+
+/** Index of the first round: the seed's (for a playlist, the round centered on the whole playlist). */
+export const firstRound = (s: Pick<SessionData, "seedCount">) => Math.max(1, s.seedCount ?? 1) - 1;
 
 /** Collapse whitespace; the same text everywhere (store, request, signature). */
 export function normalizeIntent(intent: string): string {
   return intent.replace(/\s+/g, " ").trim();
 }
 
-export const emptySession = (): SessionData => ({ path: [], rounds: {} });
+export const emptySession = (): SessionData => ({ path: [], rounds: {}, seedCount: 1 });
 
 export function startSession(seed: TitleSummary): SessionData {
-  return { path: [seed], rounds: {} };
+  return { path: [seed], rounds: {}, seedCount: 1 };
+}
+
+/** Start from several songs at once: the network follows their shared vibe. */
+export function startPlaylist(songs: TitleSummary[]): SessionData {
+  const unique = [...new Map(songs.map((s) => [s.key, s])).values()];
+  return { path: unique, rounds: {}, seedCount: unique.length };
 }
 
 export function pushTitle(s: SessionData, t: TitleSummary): SessionData {
@@ -50,10 +66,12 @@ export function pushTitle(s: SessionData, t: TitleSummary): SessionData {
  * `index` too so it is recomputed (its exclusions may have changed).
  */
 export function truncateTo(s: SessionData, index: number): SessionData {
+  // The playlist is one starting point: jumping into it lands on the playlist round.
+  if (index >= 0 && index < firstRound(s)) index = firstRound(s);
   if (index < 0 || index >= s.path.length) return s;
   const rounds: Record<number, RoundResult> = {};
   for (const [k, v] of Object.entries(s.rounds)) if (Number(k) < index) rounds[Number(k)] = v;
-  return { path: s.path.slice(0, index + 1), rounds };
+  return { ...s, path: s.path.slice(0, index + 1), rounds };
 }
 
 /**
@@ -110,6 +128,7 @@ export function roundConfidence(round: RoundResult | undefined): number | null {
 export function confidenceTrend(s: SessionData): { label: string; value: number }[] {
   return s.path.flatMap((p, i) => {
     const v = roundConfidence(s.rounds[i]);
-    return v == null ? [] : [{ label: p.title, value: v }];
+    if (v == null) return [];
+    return [{ label: i === firstRound(s) && (s.seedCount ?? 1) > 1 ? "Your playlist" : p.title, value: v }];
   });
 }

@@ -4,6 +4,7 @@ import { posterUrl } from "@/lib/images";
 import type { ScoredTitle, Title } from "@/lib/types";
 import { MediaBadge } from "./MediaBadge";
 import { PlayButton } from "./Player";
+import { PlaylistCover } from "./PlaylistCover";
 import { SongDetails } from "./SongDetails";
 import { scoreColor } from "@/lib/score-color";
 import { TitleDetails } from "./TitleDetails";
@@ -17,15 +18,19 @@ export function SidePanel({
   onDeeper,
   onWatch,
   onDislike,
+  playlist,
 }: {
   title: Title | ScoredTitle;
   isCenter: boolean;
+  /** Set when the center is a starting playlist: show its songs instead of one title. */
+  playlist?: Title[];
   onClose: () => void;
   onDeeper: () => void;
   onWatch: () => void;
   /** "Not for me": hide this title and steer away from it. */
   onDislike?: () => void;
 }) {
+  if (playlist) return <PlaylistPanel songs={playlist} summary={title} onClose={onClose} />;
   const scored = "score" in title ? title : null;
   const poster = posterUrl(title.posterPath, "w342");
   const song = title.mediaType === "song";
@@ -141,6 +146,66 @@ export function SidePanel({
           {song ? "Listen to this" : "Watch this"}
         </button>
       </div>
+    </aside>
+  );
+}
+
+/** The center of a playlist round: its songs (playable) and what they share. */
+function PlaylistPanel({ songs, summary, onClose }: { songs: Title[]; summary: Title; onClose: () => void }) {
+  return (
+    <aside
+      className="absolute inset-x-0 bottom-0 z-20 max-h-[70%] overflow-y-auto rounded-t-3xl border border-border bg-surface/95 p-5 shadow-2xl shadow-black/60 backdrop-blur-xl
+                 md:inset-y-4 md:right-4 md:left-auto md:max-h-none md:w-[23rem] md:rounded-3xl"
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close details"
+        className="absolute top-3 right-3 grid size-8 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-foreground"
+      >
+        <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.75}>
+          <path d="m4 4 8 8M12 4l-8 8" strokeLinecap="round" />
+        </svg>
+      </button>
+      <div className="flex items-center gap-4 pr-6">
+        <PlaylistCover songs={songs} />
+        <div className="min-w-0">
+          <p className="text-xs text-accent">Your starting point</p>
+          <h2 className="text-xl leading-tight font-semibold tracking-tight">Your playlist</h2>
+          <p className="text-sm text-muted">{songs.length} songs</p>
+        </div>
+      </div>
+      {summary.keywords.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-1.5 text-xs text-muted">Moods across the playlist</p>
+          <div className="flex flex-wrap gap-1.5">
+            {summary.keywords.slice(0, 10).map((m) => (
+              <span key={m} className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs text-foreground/90">
+                {m}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <ul className="mt-4 space-y-1">
+        {songs.map((s) => {
+          const src = posterUrl(s.posterPath, "w92");
+          return (
+            <li key={s.key} className="flex items-center gap-3 rounded-xl px-1 py-1.5">
+              {src ? <img src={src} alt="" className="size-10 shrink-0 rounded-md object-cover" /> : <span className="size-10 rounded-md bg-surface-2" />}
+              <div className="min-w-0 flex-1 text-sm leading-tight">
+                <p className="truncate">{s.title}</p>
+                <p className="truncate text-xs text-muted">
+                  {s.subtitle}
+                  {s.song?.analysis ? ` · ${s.song.analysis.moods.slice(0, 2).join(", ")}` : ""}
+                </p>
+              </div>
+              <PlayButton song={s} variant="round" size={30} />
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-4 text-xs text-muted">Every song here counts equally. Pick a song around it to go deeper.</p>
     </aside>
   );
 }

@@ -10,6 +10,7 @@ const Body = z.object({
   path: z.array(key).min(1).max(50),
   chosen: key,
   intent: z.string().max(MAX_INTENT_CHARS).default(""),
+  seedCount: z.number().int().min(1).max(50).default(1),
 });
 
 /** POST /api/why { path, chosen, intent } → { headline, why, threads } (503 if Gemini is unavailable) */
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   }
   const chosen = titles.pop()!;
   try {
-    return Response.json(await explainChoice({ path: titles, intent: body.intent, chosen }));
+    return Response.json(await explainChoice({ path: titles, intent: body.intent, chosen, seedCount: Math.min(body.seedCount, titles.length) }));
   } catch (err) {
     console.warn(`[why] Gemini unavailable: ${err instanceof Error ? err.message : err}`);
     return Response.json({ error: "Explanation unavailable.", code: "llm" }, { status: 503 });

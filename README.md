@@ -69,7 +69,7 @@ lib/
                              listening-notes similarity, popularity prior (unit tested)
   server/deezer.ts           Deezer client (search, track, artist radio/related/top, previews), cached
   server/songs.ts            Gemini listening to previews (cached forever), song search + lookup
-  server/song-round.ts       songs round: Deezer pool + sound similarity + rerank
+  server/song-round.ts       songs round: Deezer pool + sound similarity + rerank, playlist seeds, ≥ 5 songs
   player.ts                  one shared <audio> for previews (Zustand)
 tests/                       Vitest
 ```
@@ -274,9 +274,12 @@ plays them through `/api/songs/preview/[id]`, which fetches a fresh one and redi
 input, `store: false`) with a JSON schema: tempo, key, energy, valence, danceability, acousticness, instruments,
 vocals, production, genres, moods and one or two sentences on what it evokes. The instruction is to describe what
 it *hears*, not what it knows about the song. The notes are cached forever (a recording doesn't change), so each
-song is listened to once. One clip per request, eight at a time: latency grows roughly linearly with clips per
-request (1 clip ≈ 4–8 s, 8 clips in one request ≈ 54 s), while 8 single-clip requests in parallel finish in ≈ 11 s.
-A 503 "high demand" is retried once. Each clip costs ~750 input tokens (32 tokens per second of audio).
+song is listened to once. Clips go 3 per request, up to 8 requests at a time. Latency grows roughly linearly with
+clips per request (1 clip ≈ 4–8 s, 8 clips ≈ 54 s), so one clip per request is fastest, but the free tier allows only
+15 requests/minute and 500/day for `gemini-3.5-flash-lite`, and one-per-request (24 for a cold round) blew through
+both. 3 per request keeps a cold round to ~8 requests. A 503 "high demand" or a per-minute 429 ("retry in 7s") is
+retried once after the suggested wait; a daily limit is not, and those songs stay unheard until it resets. Each clip
+costs ~750 input tokens (32 tokens per second of audio).
 
 **A round.**
 
@@ -290,6 +293,25 @@ A 503 "high demand" is retried once. Each clip costs ~750 input tokens (32 token
   (log Deezer rank: 100k → 0, 700k → 0.7, 1.6M+ → 1).
 - Same calibration, same Gemini rerank (±10 with a reason about the sound, using a music-specific instruction),
   at most 2 songs per artist.
+- **At least 5 songs, always.** If exclusions (repeat skips, "not for me") or failed listens leave fewer than 5, the
+  round widens step by step until it has them: first adding related artists' radios and Deezer searches for the
+  songs' genres (and allowing 3 per artist), then also songs Gemini couldn't listen to, with no per-artist limit.
+  Unheard songs have no sound match, so they score low; the score says so rather than hiding them.
+
+**Start from a playlist.** On the Songs landing page, **+** on a search result adds it to a playlist (up to 10;
+each can be previewed or removed). With 2+ songs, **Start from this playlist's vibe** makes the playlist one
+starting step:
+
+- The first round's center is "Your playlist" (a cover mosaic; click it to see and play its songs).
+- Its pool is all the playlist songs' Deezer neighbours, merged round-robin so each song contributes equally
+  (the first 6 songs feed the pool).
+- In the taste profile the playlist is **one step**: the normalized mean of its songs' vectors, and the
+  listening-notes match is the mean over its songs. So it weighs like a single pick, and after a few picks your
+  recent choices lead, as usual.
+- "What do you love about this playlist?" suggests the moods/instruments most of its songs share. The rerank and
+  "why it fits" prompts list it as a starting playlist whose shared vibe matters.
+- The breadcrumb shows it as one "Playlist · n" step (jumping back returns to the playlist round), and so do
+  the sparkline and "How you got here".
 
 Measured on Holocene (Bon Iver): the listening-notes match rates Deezer's neighbours (S. Carey, Novo Amor, Volcano
 Choir, Gregory Alan Isakov…) 0.45–0.68 and unrelated songs 0.30–0.36 (Blinding Lights 0.36, Lose Yourself 0.31,

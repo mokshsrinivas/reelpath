@@ -3,12 +3,14 @@
  * Pure prompt building + validation; the Gemini call is in lib/server/llm.ts.
  */
 import { z } from "zod";
-import { clip, label, oneLine, songLine } from "./rerank";
+import { clip, label, pathLines, songLine } from "./rerank";
 
 import type { Title } from "./types";
 
 export interface WhyInput {
   path: Title[];
+  /** The first `seedCount` path entries are a starting playlist (songs mode). */
+  seedCount?: number;
   intent: string;
   chosen: Title;
 }
@@ -33,17 +35,16 @@ Return:
 - "threads": up to 3 items linking a path title to the choice: "from" is that path title exactly as given, "link" is at most 10 words on what connects them.`;
 
 export const SONG_WHY_SYSTEM_INSTRUCTION = `You explain a song recommendation to the person who found it.
-They started from one song and clicked through a path of songs they liked, then chose a final song to listen to.
+They started from one song (or a playlist of songs) and clicked through a path of songs they liked, then chose a final song to listen to.
 Each song comes with notes from listening to it. Talk about sound and feeling: tempo, texture, instruments, voice, production, mood, what it evokes. Not fame or trivia.
 Return:
 - "headline": at most 8 words, a crisp hook for why this is the right pick. No song or artist names.
 - "why": 2 or 3 sentences, second person, concrete about what the chosen song shares with their path and stated likes. No hype words.
 - "threads": up to 3 items linking a path song to the choice: "from" is that path song's title exactly as given (title only), "link" is at most 10 words on what they share musically or emotionally.`;
 
-export function buildWhyPrompt({ path, intent, chosen }: WhyInput): string {
+export function buildWhyPrompt({ path, intent, chosen, seedCount = 1 }: WhyInput): string {
   return [
-    "PATH (oldest first):",
-    ...path.map((t, i) => `${i + 1}. ${label(t)}: ${oneLine(t, 140)}`),
+    ...pathLines(path, seedCount),
     "",
     `STATED LIKES: ${intent.trim() ? clip(intent.trim(), 300) : "(none given)"}`,
     "",

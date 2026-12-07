@@ -42,7 +42,15 @@ function Screen() {
     const path = s.path.filter((p) => p.key !== chosen.key);
     const summary = s.rounds[s.path.length - 1]?.summary;
     return (
-      <WatchThis title={chosen} path={path} intent={s.intent} summary={summary} onBack={s.unchoose} onRestart={s.reset} />
+      <WatchThis
+        title={chosen}
+        path={path}
+        seedCount={Math.min(s.seedCount ?? 1, path.length)}
+        intent={s.intent}
+        summary={summary}
+        onBack={s.unchoose}
+        onRestart={s.reset}
+      />
     );
   }
   if (pathLength > 0 && intentPending) return <IntentStep />;

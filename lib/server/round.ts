@@ -32,6 +32,8 @@ export interface RoundRequest {
   filters?: Filters;
   /** Titles marked "Not for me": never candidates, and the profile is steered away from them. */
   disliked?: TitleKey[];
+  /** Songs only: how many leading path entries are a starting playlist (1 = a single seed). */
+  seedCount?: number;
 }
 
 /** Build one round: candidates around the last title in the path, scored against the whole path. */

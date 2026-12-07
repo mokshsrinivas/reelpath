@@ -2,7 +2,7 @@
 
 import { useSession } from "@/lib/store";
 import { kindOf } from "@/lib/types";
-import { IntentPicker, keywordChips, useTitleDetails } from "./IntentPicker";
+import { IntentPicker, useSeedChips } from "./IntentPicker";
 import { usePopover } from "./usePopover";
 
 /** Under the header: what the user said they like (editable) and Gemini's read of their taste. */
@@ -10,7 +10,7 @@ export function IntentBar({ summary }: { summary?: string }) {
   const intent = useSession((s) => s.intent);
   const seedKey = useSession((s) => s.path[0]?.key);
   const { open, setOpen, ref } = usePopover();
-  const details = useTitleDetails(open ? seedKey : undefined);
+  const { chips, loading } = useSeedChips(open);
 
   return (
     <div className="relative z-30 flex min-h-8 items-center gap-3 border-b border-border/40 bg-background/50 px-4 py-1.5 text-xs backdrop-blur">
@@ -32,11 +32,11 @@ export function IntentBar({ summary }: { summary?: string }) {
             <p className="mb-3 text-sm text-foreground">What are you in the mood for? This re-scores the current round.</p>
             <IntentPicker
               // Re-parse the saved text once the seed's keyword chips are known.
-              key={details ? "kw" : "base"}
-              keywordsLoading={details === undefined}
+              key={loading ? "base" : "kw"}
+              keywordsLoading={loading}
               kind={seedKey && kindOf(seedKey) === "song" ? "song" : "screen"}
               initial={intent}
-              keywords={keywordChips(details)}
+              keywords={chips}
               submitLabel="Update"
               cancelLabel="Cancel"
               onSubmit={(v) => {

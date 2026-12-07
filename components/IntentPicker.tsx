@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { MAX_INTENT_CHARS } from "@/lib/config";
+import { useShallow } from "zustand/react/shallow";
+import { useSession } from "@/lib/store";
 import type { Kind, Title, TitleKey } from "@/lib/types";
 
 /** Broad "what I like about it" vibes; the seed's own TMDB keywords are added after these. */
@@ -64,6 +66,46 @@ export function keywordChips(t: Title | null | undefined, max = 6): string[] {
   return t.keywords
     .filter((k) => k.length >= 3 && k.length <= 22 && !vibes.has(k.toLowerCase()) && !/\d{4}|based on|sequel/i.test(k))
     .slice(0, max);
+}
+
+/** A playlist's chips: the moods/instruments most of its songs share, most common first. */
+export function playlistChips(titles: Title[], max = 8): string[] {
+  const counts = new Map<string, { label: string; n: number; first: number }>();
+  titles.forEach((t) =>
+    keywordChips(t, 20).forEach((k, i) => {
+      const key = k.toLowerCase();
+      const c = counts.get(key);
+      if (c) c.n++;
+      else counts.set(key, { label: k, n: 1, first: i });
+    }),
+  );
+  return [...counts.values()]
+    .sort((a, b) => b.n - a.n || a.first - b.first)
+    .slice(0, max)
+    .map((c) => c.label);
+}
+
+/** Chips for the session's seed: its own keywords, or a playlist's shared ones. `loading` until they're known. */
+export function useSeedChips(enabled = true): { chips: string[]; loading: boolean } {
+  const seeds = useSession(useShallow((s) => s.path.slice(0, Math.max(1, s.seedCount ?? 1))));
+  const keys = enabled ? seeds.map((s) => s.key).join(",") : "";
+  const [state, setState] = useState<{ keys: string; titles: Title[] } | null>(null);
+  useEffect(() => {
+    if (!keys) return;
+    const ctrl = new AbortController();
+    Promise.all(
+      keys.split(",").map((k) =>
+        fetch(`/api/title/${encodeURIComponent(k)}`, { signal: ctrl.signal })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((b: { title?: Title } | null) => b?.title ?? null)
+          .catch(() => null),
+      ),
+    ).then((ts) => !ctrl.signal.aborted && setState({ keys, titles: ts.filter((t): t is Title => !!t) }));
+    return () => ctrl.abort();
+  }, [keys]);
+  if (!keys) return { chips: [], loading: false };
+  if (state?.keys !== keys) return { chips: [], loading: true };
+  return { chips: state.titles.length > 1 ? playlistChips(state.titles) : keywordChips(state.titles[0]), loading: false };
 }
 
 /**

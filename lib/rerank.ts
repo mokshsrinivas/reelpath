@@ -17,6 +17,8 @@ export interface RerankInput {
   candidates: { title: Title; score: number }[];
   /** Titles the user marked "Not for me" (may be empty). */
   disliked?: Title[];
+  /** The first `seedCount` path entries are a starting playlist (songs mode). */
+  seedCount?: number;
 }
 
 export interface RerankItem {
@@ -65,7 +67,7 @@ Return:
 Use each candidate's "id" exactly as given.`;
 
 export const SONG_SYSTEM_INSTRUCTION = `You are the reranking step of a music recommender that matches songs by how they SOUND and FEEL.
-The user started from one song and kept clicking songs they liked; that ordered path (oldest first) is their taste.
+The user started from one song (or a playlist of songs, whose shared vibe is the starting point) and kept clicking songs they liked; that ordered path (oldest first) is their taste.
 Each song comes with notes from listening to it (moods, tempo, instruments, vocals, what it evokes).
 They may also have said what they love (a sound, a feeling, a memory), and marked some songs "not for me".
 For each candidate, judge how well its sound and emotional feel fit the WHOLE path and their stated likes (recent picks matter most). Ignore fame and artist reputation.
@@ -76,10 +78,23 @@ Return:
 - "summary": one sentence, second person, about the sound and feeling they're chasing (e.g. "You're after hushed, wintry folk that swells into something cathartic.").
 Use each candidate's "id" exactly as given.`;
 
-export function buildRerankPrompt({ path, intent, candidates, disliked = [] }: RerankInput): string {
+/** Path lines; a starting playlist is listed as one group (all equally important). */
+export function pathLines(path: Title[], seedCount = 1, max = 140): string[] {
+  if (seedCount <= 1) return ["PATH (oldest first):", ...path.map((t, i) => `${i + 1}. ${label(t)}: ${oneLine(t, max)}`)];
+  const seeds = path.slice(0, seedCount);
+  const picks = path.slice(seedCount);
+  return [
+    "STARTING PLAYLIST (one starting point: their shared vibe matters, all equally):",
+    ...seeds.map((t) => `- ${label(t)}: ${oneLine(t, Math.min(max, 110))}`),
+    "",
+    picks.length ? "PICKS AFTER THE PLAYLIST (oldest first):" : "PICKS AFTER THE PLAYLIST: (none yet)",
+    ...picks.map((t, i) => `${i + 1}. ${label(t)}: ${oneLine(t, max)}`),
+  ];
+}
+
+export function buildRerankPrompt({ path, intent, candidates, disliked = [], seedCount = 1 }: RerankInput): string {
   const lines = [
-    "PATH (oldest first):",
-    ...path.map((t, i) => `${i + 1}. ${label(t)}: ${oneLine(t, 140)}`),
+    ...pathLines(path, seedCount),
     "",
     `STATED LIKES: ${intent.trim() ? clip(intent.trim(), 300) : "(none given)"}`,
     ...(disliked.length ? ["", "NOT FOR ME:", ...disliked.slice(-10).map((t) => `- ${label(t)}: ${oneLine(t, 120)}`)] : []),

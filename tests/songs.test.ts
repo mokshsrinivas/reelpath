@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildRerankPrompt, label, oneLine } from "@/lib/rerank";
+import { buildRerankPrompt, label, oneLine, pathLines } from "@/lib/rerank";
 import { scoreRound } from "@/lib/scoring";
 import {
   FEATURE_RANGE,
+  capPerArtist,
+  interleave,
+  playlistCenter,
   featureScore,
   featureSimilarity,
   formatDuration,
@@ -237,5 +240,39 @@ describe("scoreRound overrides (used by songs)", () => {
       similarityBlend: { weight: 0.5, fn: () => 0 },
     });
     expect(scored[0].components.similarity).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe("playlists", () => {
+  const a = normalizeTrack(raw, [], folk);
+  const b = normalizeTrack({ ...raw, id: 2, title_short: "Da Funk", artist: { id: 27, name: "Daft Punk" } }, [], house);
+
+  it("interleaves lists so each song contributes equally", () => {
+    expect(interleave([[1, 2, 3], [4], [5, 6]])).toEqual([1, 4, 5, 2, 6, 3]);
+    expect(interleave([])).toEqual([]);
+  });
+
+  it("caps songs per artist in order", () => {
+    const items = [{ a: 1 }, { a: 1 }, { a: 2 }, { a: 1 }, { a: undefined }];
+    expect(capPerArtist(items, (x) => x.a, 2)).toEqual([{ a: 1 }, { a: 1 }, { a: 2 }, { a: undefined }]);
+    expect(capPerArtist(items, (x) => x.a, Infinity)).toHaveLength(5);
+  });
+
+  it("builds a stand-in center for the playlist", () => {
+    const c = playlistCenter([a, b]);
+    expect(c.title).toBe("Your playlist");
+    expect(c.subtitle).toBe("2 songs · Bon Iver, Daft Punk");
+    expect(c.key).toBe(b.key);
+    expect(c.song).toBeUndefined();
+    expect(c.keywords).toContain("melancholic");
+    expect(c.keywords).toContain("euphoric");
+  });
+
+  it("lists a playlist as one equal-weight group in prompts", () => {
+    const lines = pathLines([a, b, a], 2).join("\n");
+    expect(lines).toContain("STARTING PLAYLIST");
+    expect(lines).toContain("- Holocene by Bon Iver");
+    expect(lines).toContain("PICKS AFTER THE PLAYLIST (oldest first):\n1. Holocene");
+    expect(pathLines([a], 1)[0]).toBe("PATH (oldest first):");
   });
 });

@@ -37,6 +37,9 @@ export const LLM = {
   cacheTtlSeconds: 60 * 60 * 24 * 7,
 } as const;
 
+/** Songs mode: most songs a starting playlist can hold. */
+export const MAX_PLAYLIST = 10;
+
 /** Max length of the "what you like about it" text. */
 export const MAX_INTENT_CHARS = 300;
 
@@ -70,12 +73,18 @@ export const SONGS = {
   /**
    * Clips per Gemini request; requests run in parallel. Measured Dec 2026 on
    * gemini-3.5-flash-lite: latency grows ~linearly with clips per request
-   * (1 clip ≈ 4–8 s, 8 clips ≈ 54 s), while 8 single-clip requests in parallel
-   * finish in ≈ 11 s. So: one clip per request, several at once.
+   * (1 clip ≈ 4–8 s, 8 clips ≈ 54 s; 8 single-clip requests in parallel ≈ 11 s).
+   * But the free tier allows 15 requests/minute and 500/day, so one clip per
+   * request (24 requests for a cold round) hits the limits. 3 per request keeps a
+   * cold round to ~8 requests at roughly 15–25 s.
    */
-  clipsPerRequest: 1,
+  clipsPerRequest: 3,
   analysisConcurrency: 8,
   analysisTimeoutMs: 30_000,
   /** At most this many songs by one artist per round (keeps the network about sound, not one discography). */
   maxPerArtist: 2,
+  /** Every songs round shows at least this many songs (the pool is widened until it can). */
+  minRecs: 5,
+  /** A playlist's songs each feed the pool; beyond this many, only the first ones do (bounds Deezer calls). */
+  playlistSources: 6,
 } as const;

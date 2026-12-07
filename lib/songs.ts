@@ -119,6 +119,48 @@ export function popularityPrior(rank: number): number {
   return Math.min(1, Math.max(0, (Math.log10(rank) - 5) / 1.2));
 }
 
+/** Keep at most `max` items per artist, in order. */
+export function capPerArtist<T>(items: T[], artistOf: (item: T) => number | undefined, max: number): T[] {
+  const n = new Map<number, number>();
+  return items.filter((it) => {
+    const a = artistOf(it);
+    if (a == null) return true;
+    const c = n.get(a) ?? 0;
+    n.set(a, c + 1);
+    return c < max;
+  });
+}
+
+/** Round-robin merge: everyone's 1st, then everyone's 2nd… so each list contributes equally. */
+export function interleave<T>(lists: T[][]): T[] {
+  const out: T[] = [];
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest; i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+  return out;
+}
+
+/**
+ * The center of a playlist's first round: a stand-in "song" for the whole playlist.
+ * Its key is the playlist's last song (that song is in the path, so it can't also be a candidate).
+ */
+export function playlistCenter(songs: Title[]): Title {
+  const last = songs[songs.length - 1];
+  const artists = [...new Set(songs.map((s) => s.subtitle).filter(Boolean))];
+  const moods = dedupeCi(songs.flatMap((s) => s.song?.analysis?.moods ?? []));
+  return {
+    ...last,
+    title: "Your playlist",
+    subtitle: `${songs.length} songs · ${artists.slice(0, 3).join(", ")}${artists.length > 3 ? "…" : ""}`,
+    year: null,
+    overview: "",
+    genres: dedupeCi(songs.flatMap((s) => s.genres)).slice(0, 4),
+    keywords: moods,
+    creators: artists as string[],
+    cast: [],
+    song: undefined,
+  };
+}
+
 /* ---------- Gemini listening ---------- */
 
 export const ANALYSIS_SYSTEM_INSTRUCTION = `You are a music analyst with great ears.

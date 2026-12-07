@@ -126,6 +126,8 @@ export interface RoundResult {
   llm: boolean;
   /** One-sentence read of the user's taste so far (from the rerank). */
   summary?: string;
+  /** Set when this round's center is a starting playlist: its songs (the center is a stand-in titled "Your playlist"). */
+  playlist?: Title[];
 }
 
 export function parseTitleKey(raw: string): { mediaType: MediaType; id: number } | null {

@@ -2,6 +2,7 @@
 
 import { useSession } from "@/lib/store";
 import type { Kind, TitleSummary } from "@/lib/types";
+import { PlaylistDraft } from "./PlaylistDraft";
 import { SearchBox } from "./SearchBox";
 import { WatchlistNavButton } from "./Watchlist";
 
@@ -18,6 +19,7 @@ const COPY: Record<Kind, { heading: string; sub: string }> = {
 
 export function Landing({ onStart }: { onStart: (seed: TitleSummary) => void }) {
   const mode = useSession((s) => s.mode);
+  const draft = useSession((s) => s.draft);
   const { heading, sub } = COPY[mode];
   return (
     <main className="relative mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto px-5 pt-[12vh] pb-12">
@@ -30,7 +32,14 @@ export function Landing({ onStart }: { onStart: (seed: TitleSummary) => void }) 
         <h1 className="mt-6 text-4xl font-semibold tracking-tight sm:text-5xl">{heading}</h1>
         <p className="mx-auto mt-3 max-w-md text-balance text-muted">{sub}</p>
       </div>
-      <SearchBox key={mode} kind={mode} onSelect={onStart} autoFocus />
+      <SearchBox
+        key={mode}
+        kind={mode}
+        onSelect={onStart}
+        autoFocus
+        {...(mode === "song" ? { onAdd: useSession.getState().addToDraft, added: new Set(draft.map((d) => d.key)) } : {})}
+      />
+      {mode === "song" && <PlaylistDraft />}
     </main>
   );
 }

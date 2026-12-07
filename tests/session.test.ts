@@ -7,6 +7,8 @@ import {
   pushTitle,
   roundSig,
   skipCounts,
+  firstRound,
+  startPlaylist,
   startSession,
   truncateTo,
   type SessionData,
@@ -140,5 +142,42 @@ describe("roundSig", () => {
 
   it("normalizeIntent collapses whitespace", () => {
     expect(normalizeIntent("  a \n b  ")).toBe("a b");
+  });
+});
+
+describe("starting playlist", () => {
+  const playlist = () => {
+    let s = startPlaylist([summary("movie:1"), summary("movie:2"), summary("movie:3"), summary("movie:2")]);
+    s = { ...s, rounds: { 2: round("movie:3", ["movie:4", "movie:5"], 60) } };
+    s = pushTitle(s, summary("movie:4"));
+    return { ...s, rounds: { ...s.rounds, 3: round("movie:4", ["movie:6"], 70) } };
+  };
+
+  it("dedupes songs and counts them as one starting step", () => {
+    const s = startPlaylist([summary("movie:1"), summary("movie:2"), summary("movie:1")]);
+    expect(s.path.map((p) => p.key)).toEqual(["movie:1", "movie:2"]);
+    expect(s.seedCount).toBe(2);
+    expect(firstRound(s)).toBe(1);
+    expect(firstRound(startSession(summary("movie:1")))).toBe(0);
+  });
+
+  it("jumping into the playlist lands on the playlist round", () => {
+    const s = truncateTo(playlist(), 0);
+    expect(s.path.map((p) => p.key)).toEqual(["movie:1", "movie:2", "movie:3"]);
+    expect(Object.keys(s.rounds)).toEqual([]);
+    expect(s.seedCount).toBe(3);
+  });
+
+  it("skips in the playlist round are negatives for that round", () => {
+    expect(negativeSignals(playlist())).toEqual([{ key: "movie:5", round: 2 }]);
+  });
+
+  it("labels the playlist round in the confidence trend", () => {
+    expect(confidenceTrend(playlist()).map((t) => t.label)).toEqual(["Your playlist", "movie:4"]);
+  });
+
+  it("puts the playlist size in the round signature", () => {
+    expect(roundSig(["song:1", "song:2"], "", undefined, [], 2)).toBe("song:1,song:2|p=2");
+    expect(roundSig(["song:1", "song:2"])).toBe("song:1,song:2");
   });
 });
