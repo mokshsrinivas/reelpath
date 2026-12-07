@@ -6,7 +6,9 @@ import { normalize } from "../vectors";
 import { songFingerprint } from "../songs";
 import type { Kind, Title, TitleKey } from "../types";
 import { vectorsGet, vectorsSet } from "./cache";
+import { usageFromEmbedding } from "../usage";
 import { env } from "./env";
+import { logUsage } from "./usage";
 
 /**
  * Gemini text embeddings for titles, cached forever in SQLite.
@@ -61,7 +63,8 @@ async function embedBatch(m: string, texts: string[]): Promise<Float32Array[]> {
     }
     throw new EmbeddingError(`Gemini embeddings ${res.status}: ${detail}`, res.status);
   }
-  const body = (await res.json()) as { embeddings?: { values?: number[] }[] };
+  const body = (await res.json()) as { embeddings?: { values?: number[] }[]; usageMetadata?: unknown };
+  logUsage("embed", m, usageFromEmbedding(body.usageMetadata));
   const list = body.embeddings ?? [];
   if (list.length !== texts.length) throw new EmbeddingError(`Expected ${texts.length} embeddings, got ${list.length}`);
   // Normalize ourselves so cosine == dot regardless of model behaviour.

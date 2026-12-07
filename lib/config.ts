@@ -49,6 +49,16 @@ export const EMBEDDING = {
   dimensions: 768,
 } as const;
 
+/**
+ * Paid-tier Gemini prices in USD per 1M tokens (standard tier, Dec 2026, ai.google.dev/gemini-api/docs/pricing),
+ * used only to estimate cost in the usage log. Thinking tokens bill as output.
+ */
+export const GEMINI_PRICES: Record<string, { input: number; output: number; audioInput?: number }> = {
+  "gemini-3.5-flash-lite": { input: 0.3, output: 2.5 },
+  "gemini-embedding-2": { input: 0.2, output: 0, audioInput: 6.5 },
+  "gemini-embedding-001": { input: 0.15, output: 0 },
+};
+
 /** Autocomplete */
 export const SEARCH_MIN_CHARS = 2;
 export const SEARCH_MAX_RESULTS = 8;

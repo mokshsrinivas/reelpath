@@ -113,7 +113,7 @@ async function analyzeBatch(batch: RawDeezerTrack[]): Promise<(SongAnalysis | nu
       { type: "text", text: buildAnalysisPrompt(present.map(({ t }) => ({ title: t.title_short || t.title, artist: t.artist.name }))) },
       ...present.map(({ clip }) => ({ type: "audio" as const, data: clip.toString("base64"), mime_type: "audio/mp3" })),
     ];
-    const call = () => generateJson(ANALYSIS_SYSTEM_INSTRUCTION, input, ANALYSIS_JSON_SCHEMA, SONGS.analysisTimeoutMs);
+    const call = () => generateJson("analysis", ANALYSIS_SYSTEM_INSTRUCTION, input, ANALYSIS_JSON_SCHEMA, SONGS.analysisTimeoutMs);
     // "High demand" (503) and per-minute limits (429 "retry in 7s") are momentary: retry once.
     // A daily limit says "retry in 4h…": give up and keep the song unheard for now.
     const raw = await call().catch(async (err: unknown) => {

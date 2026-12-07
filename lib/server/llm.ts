@@ -11,9 +11,11 @@ import {
   type RerankResult,
 } from "../rerank";
 import { kindOf } from "../types";
+import { usageFromInteraction } from "../usage";
 import { SONG_WHY_SYSTEM_INSTRUCTION, WHY_JSON_SCHEMA, WHY_SYSTEM_INSTRUCTION, buildWhyPrompt, parseWhyResponse, type WhyInput, type WhyResult } from "../why";
 import { cached } from "./cache";
 import { env } from "./env";
+import { logUsage } from "./usage";
 
 /**
  * Gemini text generation via the Interactions API (POST /v1beta/interactions),
@@ -28,6 +30,7 @@ const model = () => process.env.GEMINI_CHAT_MODEL?.trim() || LLM.model;
 
 interface InteractionResponse {
   status?: string;
+  usage?: unknown;
   steps?: { type?: string; content?: { type?: string; text?: string }[] }[];
   error?: { message?: string };
 }
@@ -35,12 +38,15 @@ interface InteractionResponse {
 /** A multimodal input part (Interactions API). */
 export type InputPart = { type: "text"; text: string } | { type: "audio"; data: string; mime_type: string };
 
+/** `label` names the call in the usage log (rerank, why, analysis…). */
 export async function generateJson(
+  label: string,
   system: string,
   input: string | InputPart[],
   schema: object,
   timeoutMs: number = LLM.timeoutMs,
 ): Promise<unknown> {
+  const m = model();
   const res = await fetch(API, {
     method: "POST",
     headers: {
@@ -49,7 +55,7 @@ export async function generateJson(
       "Api-Revision": API_REVISION,
     },
     body: JSON.stringify({
-      model: model(),
+      model: m,
       system_instruction: system,
       input,
       response_format: { type: "text", mime_type: "application/json", schema },
@@ -61,6 +67,7 @@ export async function generateJson(
   });
   const body = (await res.json().catch(() => ({}))) as InteractionResponse;
   if (!res.ok) throw new Error(`Gemini ${res.status}: ${body.error?.message ?? res.statusText}`);
+  logUsage(label, m, usageFromInteraction(body.usage));
   const text = (body.steps ?? [])
     .filter((s) => s.type === "model_output")
     .flatMap((s) => s.content ?? [])
@@ -75,7 +82,7 @@ export async function generateJson(
 function cachedJson(kind: string, system: string, prompt: string, schema: object): Promise<unknown> {
   const m = model();
   const key = `llm:${kind}:${m}:${createHash("sha1").update(system + prompt).digest("hex")}`;
-  return cached(key, LLM.cacheTtlSeconds, () => generateJson(system, prompt, schema));
+  return cached(key, LLM.cacheTtlSeconds, () => generateJson(kind, system, prompt, schema));
 }
 
 /** "Why it fits" for the Watch-this screen. Throws on any failure. */
